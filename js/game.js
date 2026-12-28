@@ -1,0 +1,191 @@
+// Match rules. No DOM and no networking, so it can be tested headless.
+import { World, MAX_SPEED, R0, R_BIG, DT } from './physics.js';
+import { LEVELS } from './levels.js';
+import { POWERS } from './powers.js';
+
+export const COLORS = ['#ff5a4f', '#3fa7ff', '#ffd23f', '#58d66a', '#c77dff', '#ff9f1c', '#2de2e6', '#ff8fd0'];
+export const LIMIT = 12, CLOCK = 120, MAX_HELD = 3, MAX_PLAYERS = 8;
+const pick = a => a[Math.floor(Math.random() * a.length)];
+
+export class Game {
+  constructor(on = () => {}) {
+    this.on = on; this.players = []; this.phase = 'lobby'; this.course = 0; this.holes = []; this.hi = 0;
+    this.world = null; this.cur = null; this.yaw = 0; this.pull = 0; this.time = 0; this.bombs = []; this.acc = 0; this.log = [];
+  }
+  get level() { return this.holes[this.hi]; }
+  get active() { return this.players.filter(p => p.connected); }
+  player(id) { return this.players.find(p => p.id === id); }
+
+  join(id, name) {
+    let p = this.player(id);
+    name = String(name || '').replace(/[<>&"']/g, '').trim().slice(0, 12) || 'Player';
+    if (p) { p.connected = true; p.away = 0; p.name = name; this.on('players'); return p; }
+    if (this.players.length >= MAX_PLAYERS) return null;
+    const color = COLORS.find(c => !this.players.some(q => q.color === c));
+    p = { id, name, color, connected: true, away: 0, scores: [], held: [], pending: {}, strokes: 0, done: false, clock: CLOCK, shield: false };
+    if (this.phase !== 'lobby') { // late joiner: missed holes count as par + 2
+      p.scores = this.holes.slice(0, this.hi).map(h => h.par + 2);
+      if (this.world) p.ball = this.world.addBall(id);
+      if (this.phase === 'holeEnd') { p.scores[this.hi] = this.level.par + 2; p.done = true; }
+    }
+    this.players.push(p); this.on('players'); return p;
+  }
+  leave(id) { const p = this.player(id); if (!p) return; p.connected = false; if (this.phase === 'lobby') this.players = this.players.filter(q => q !== p); this.on('players'); }
+  leader() { return this.active[0]; }
+
+  start(course) {
+    if (!this.active.length) return false;
+    this.players = this.active.slice();
+    this.course = course; this.holes = LEVELS.filter(l => course === 'all' || l.set === course); this.hi = 0;
+    for (const p of this.players) { p.scores = []; p.held = []; p.shield = false; }
+    this.startHole(); return true;
+  }
+  startHole() {
+    const w = this.world = new World(this.level); this.bombs = [];
+    for (const p of this.players) Object.assign(p, { strokes: 0, done: false, pending: {}, clock: CLOCK, ball: w.addBall(p.id), result: null, away: 0 });
+    const k = this.hi % this.players.length; this.order = [...this.players.slice(k), ...this.players.slice(0, k)].map(p => p.id);
+    this.cur = null; this.phase = 'intro'; this.time = 0; this.on('hole');
+  }
+  toLobby() { this.phase = 'lobby'; this.world = null; this.cur = null; this.players = this.active.slice(); for (const p of this.players) { p.held = []; p.scores = []; } this.on('lobby'); }
+
+  nextTurn() {
+    const w = this.world;
+    for (const p of this.players) if (!this.order.includes(p.id)) this.order.push(p.id);
+    const left = this.players.filter(p => !p.done);
+    if (!left.length || (this.active.length && !left.some(p => p.connected))) {
+      for (const p of left) { p.done = true; p.strokes = LIMIT; p.result = 'away'; }
+      return this.endHole();
+    }
+    // power-up boxes come back before every turn; a ball parked on one has to roll off first
+    for (const x of w.boxes) if (!x.active) { x.active = true; for (const b of w.balls) if (b.inPlay && !b.holed && Math.hypot(b.p[0] - x.x, b.p[2] - x.z) < b.r + 0.55) x.blocked.add(b.id); }
+    for (const T of w.tornadoes) T.turns--;
+    w.tornadoes = w.tornadoes.filter(T => T.turns > 0);
+    for (const b of w.balls) if (b.inPlay && !b.holed) b.safe = [b.p[0], b.p[1] - b.r, b.p[2]];
+    const i = this.cur ? this.order.indexOf(this.cur.id) : -1;
+    for (let k = 1; k <= this.order.length; k++) {
+      const p = this.player(this.order[(i + k + this.order.length) % this.order.length]);
+      if (p && !p.done && p.connected) { this.cur = p; break; }
+      if (k === this.order.length) { this.phase = 'wait'; this.time = 0; return; }
+    }
+    const p = this.cur, b = p.ball;
+    if (!b.inPlay) w.place(b, w.tee.x, w.tee.y, w.tee.z);
+    this.yaw = w.suggestYaw(b.p[0], b.p[2]); this.pull = 0; this.phase = 'aim'; this.time = 0; p.away = 0;
+    this.on('turn', p);
+  }
+  aim(id, d) { if (this.phase === 'aim' && this.cur?.id === id && Number.isFinite(d)) this.yaw += Math.max(-1, Math.min(1, d)); }
+  setPull(id, v) { if (this.phase === 'aim' && this.cur?.id === id) this.pull = Math.max(0, Math.min(1, +v || 0)); }
+  get canShoot() { return this.phase === 'aim' && this.world.settled() && !this.bombs.length; }
+  // what the arrow shows (and what a shot uses), stun wobble included
+  get aimYaw() { const t = this.now || 0; return this.yaw + (this.cur?.pending.stun ? 0.34 * Math.sin(t * 2.3) + 0.17 * Math.sin(t * 4.1 + 1) : 0); }
+  get aimPull() { const t = this.now || 0; return this.pull && this.cur?.pending.stun ? Math.max(0.03, Math.min(1, this.pull * (1 + 0.35 * Math.sin(t * 5.3)))) : this.pull; }
+  shoot(id, v) {
+    if (this.cur?.id !== id || !this.canShoot) return false;
+    this.setPull(id, v); if (this.pull < 0.03) { this.pull = 0; return false; }
+    const p = this.cur, b = p.ball, w = this.world, pow = Math.pow(this.aimPull, 1.25);
+    const speed = (0.5 + (MAX_SPEED - 0.5) * pow) * (p.pending.power ? 1.7 : 1);
+    b.fx = p.pending; p.pending = {}; p.strokes++;
+    for (const q of w.balls) q.flung = false;
+    w.launch(b, this.aimYawFrom(b.fx), speed);
+    this.phase = 'roll'; this.time = 0; this.pull = 0; this.on('shot', p, pow); return true;
+  }
+  aimYawFrom(fx) { const t = this.now || 0; return this.yaw + (fx.stun ? 0.34 * Math.sin(t * 2.3) + 0.17 * Math.sin(t * 4.1 + 1) : 0); }
+
+  give(p, box) {
+    if (p.held.length >= MAX_HELD) return;
+    box.active = false;
+    const pool = Object.keys(POWERS).filter(k => this.players.length > 1 || POWERS[k].solo);
+    const k = pick(pool); p.held.push(k); this.on('pickup', p, k, box);
+  }
+  // used against `p`: true means a shield soaked it up
+  blocked(p) { if (!p.shield) return false; p.shield = false; this.on('blocked', p); return true; }
+  use(id, slot) {
+    const p = this.player(id), k = p?.held[slot], w = this.world; if (!k || !['aim', 'roll'].includes(this.phase)) return false;
+    const others = this.players.filter(q => q !== p && !q.done), no = m => { this.on('refuse', p, m); return false; };
+    const onCourse = others.filter(q => q.ball.inPlay && !q.ball.holed);
+    if ((k === 'ghost' || k === 'magnet') && p.done) return no('You already finished this hole');
+    if ((k === 'swap' || k === 'bomb') && !this.canShoot) return no('Wait for the balls to stop');
+    if ((k === 'swap' || k === 'bomb') && !onCourse.length) return no('Nobody else is on the course yet');
+    if (k === 'swap' && (p.done || !p.ball.inPlay)) return no('Your ball has to be on the course');
+    if (['stun', 'size', 'ice'].includes(k) && !others.length) return no('Nobody left to use it on');
+    if (k === 'shield' && p.shield) return no('Your shield is already up');
+    const hit = [];
+    if (['stun', 'size', 'ice'].includes(k)) for (const q of others) if (!this.blocked(q)) { q.pending[k] = true; hit.push(q); }
+    if (k === 'power') for (const q of this.players) if (!q.done) { q.pending.power = true; hit.push(q); }
+    if (k === 'ghost' || k === 'magnet') p.pending[k] = true;
+    if (k === 'shield') p.shield = true;
+    if (k === 'tornado') {
+      const free = w.spots.filter(s => !w.tornadoes.some(T => T.x === s.x && T.z === s.z)), s = pick(free.length ? free : w.spots);
+      for (const b of w.balls) b.flung = false;
+      w.tornadoes.push({ ...s, owner: id, turns: Math.max(2, this.players.filter(q => !q.done && q.connected).length + 1), shielded: i => this.blocked(this.player(i)) });
+    }
+    if (k === 'swap') {
+      const open = onCourse.filter(q => !q.shield);
+      if (!open.length) this.blocked(pick(onCourse));
+      else {
+        const q = pick(open), a = p.ball, b = q.ball, pa = a.p, pb = b.p; hit.push(q);
+        a.p = [pb[0], pb[1] - b.r + a.r, pb[2]]; b.p = [pa[0], pa[1] - a.r + b.r, pa[2]];
+        for (const c of [a, b]) { c.asleep = false; c.still = 0; c.safe = [c.p[0], c.p[1] - c.r, c.p[2]]; }
+        this.yaw = this.cur ? w.suggestYaw(this.cur.ball.p[0], this.cur.ball.p[2]) : this.yaw;
+      }
+    }
+    if (k === 'bomb') {
+      const q = onCourse.sort((a, b) => w.progress(a.ball.p[0], a.ball.p[2]) - w.progress(b.ball.p[0], b.ball.p[2]))[0]; hit.push(q);
+      const a = Math.random() * 6.283, B = q.ball; this.bombs.push({ x: B.p[0] + Math.cos(a) * 0.55, y: B.p[1] - B.r, z: B.p[2] + Math.sin(a) * 0.55, fuse: 3, owner: id });
+    }
+    p.held.splice(slot, 1); this.on('use', p, k, hit); return true;
+  }
+  explode(B) {
+    for (const p of this.players) {
+      const b = p.ball; if (p.id === B.owner || !b.inPlay || b.holed) continue;
+      const dx = b.p[0] - B.x, dz = b.p[2] - B.z, d = Math.hypot(dx, dz) || 0.01; if (d > 3.2 || Math.abs(b.p[1] - B.y) > 1.5 || this.blocked(p)) continue;
+      const s = 9 * (1 - d / 4.5); b.v = [dx / d * s, 3.8, dz / d * s]; b.asleep = false; b.still = 0;
+    }
+    this.on('boom', B);
+  }
+
+  finish(p, result) { p.done = true; p.result = result; if (result !== 'cup') { p.strokes = LIMIT; p.ball.inPlay = false; } p.pending = {}; this.on('done', p, result); }
+  endHole() {
+    for (const p of this.players) p.scores[this.hi] = Math.min(LIMIT, p.strokes);
+    this.phase = 'holeEnd'; this.time = 0; this.cur = null; this.on('holeEnd');
+  }
+  next() { if (this.phase !== 'holeEnd') return; if (++this.hi >= this.holes.length) { this.hi--; this.phase = 'final'; this.on('final'); } else this.startHole(); }
+  total(p) { return p.scores.reduce((a, b) => a + (b || 0), 0); }
+  ranking() { return this.players.slice().sort((a, b) => this.total(a) - this.total(b)); }
+
+  update(dt) {
+    dt = Math.min(dt, 0.1); this.now = (this.now || 0) + dt; this.time += dt;
+    const w = this.world; if (!w || this.phase === 'final' || this.phase === 'lobby') return;
+    for (const p of this.players) p.ball.rT = p.pending.size || p.ball.fx.size ? R_BIG : R0;
+    for (const B of this.bombs) B.fuse -= dt;
+    for (const B of this.bombs.filter(B => B.fuse <= 0)) this.explode(B);
+    this.bombs = this.bombs.filter(B => B.fuse > 0);
+    this.acc += dt; while (this.acc >= DT) { w.step(DT); this.acc -= DT; }
+    for (const e of w.events.splice(0)) {
+      const p = e.id && this.player(e.id);
+      if (e.t === 'box') { if (e.box.active) this.give(p, e.box); }
+      else if (e.t === 'cup') { this.finish(p, 'cup'); }
+      else if (e.t === 'oob') {
+        const own = this.phase === 'roll' && p === this.cur; if (own) p.strokes++;
+        this.on('oob', p, own, e);
+        w.place(p.ball, ...p.ball.safe); p.ball.flung = true;
+      } else this.on('fx', e);
+    }
+    if (this.phase === 'intro' && this.time > 4.5) return this.nextTurn();
+    if (this.phase === 'wait' && this.time > 1) return this.nextTurn();
+    if (this.phase === 'aim') {
+      const p = this.cur;
+      if (p.done) return this.nextTurn();
+      if (!p.connected) { p.away += dt; if (p.away > 12) this.nextTurn(); return; }
+      if (!w.settled()) { if (this.time > 25) w.settle(); return; }
+      if (!this.bombs.length) { p.clock -= dt; if (p.clock <= 0) { this.finish(p, 'time'); this.nextTurn(); } }
+    }
+    if (this.phase === 'roll' && this.time > 0.35 && (w.settled() || this.time > 16)) {
+      if (!w.settled()) w.settle();
+      const p = this.cur; p.ball.fx = {};
+      if (!p.done && p.strokes >= LIMIT) this.finish(p, 'limit');
+      this.linger = (this.linger || 0) + dt; if (this.linger < (p.done ? 1.6 : 0.6)) return; this.linger = 0;
+      this.nextTurn();
+    }
+    if (this.phase === 'holeEnd' && this.time > 9) this.next();
+  }
+}

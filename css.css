@@ -1,0 +1,14 @@
+@font-face{font-family:"Lilita One";src:url(fonts/lilita-one-latin-400-normal.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Rubik;src:url(fonts/rubik-latin-wght-normal.woff2) format("woff2");font-weight:300 900;font-display:swap}
+:root{--navy:#0b1a3d;--navy2:#142a5c;--line:#2b4482;--gold:#ffc531;--ink:#f4f6ff;--soft:#a9b8e0;--red:#ff5a4f}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--navy);color:var(--ink);font-family:Rubik,system-ui,sans-serif;overflow:hidden}
+h1,h2,h3,.big{font-family:"Lilita One",Rubik,sans-serif;font-weight:400;line-height:1.05}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3px}
+[hidden]{display:none!important}
+.ico{display:block;flex:none}
+.btn{font-family:"Lilita One",Rubik,sans-serif;background:var(--gold);color:var(--navy);border-radius:14px;padding:.7em 1.4em;box-shadow:0 5px 0 #b98400}
+.btn:active{transform:translateY(4px);box-shadow:0 1px 0 #b98400}
+.btn:disabled{background:#5c6a94;box-shadow:0 5px 0 #3e4a70;cursor:default}

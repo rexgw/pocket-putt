@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1a3d"><title>Pocket Putt controller</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="css.css">
+<style>
+html,body{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+main{position:fixed;inset:0;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+#join{justify-content:center;gap:16px;touch-action:auto;max-width:420px;margin:auto}#join h1{font-size:44px;color:var(--gold)}label{display:block;color:var(--soft);font-weight:500}
+input{display:block;width:100%;margin-top:6px;background:var(--navy2);border:2px solid var(--line);border-radius:14px;padding:14px 16px;font-size:22px;-webkit-user-select:text;user-select:text}
+#ic{font-family:"Lilita One";font-size:36px;letter-spacing:.2em;text-transform:uppercase}#join .btn{font-size:24px}
+#msg{color:#ffb3ad;min-height:1.4em;line-height:1.4}
+#top{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px}#top h2{font-size:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#top p{color:var(--soft);font-size:15px;margin-top:2px}
+#st{text-align:right;flex:none;font-variant-numeric:tabular-nums}#st b{font-family:"Lilita One";font-weight:400;font-size:26px;color:var(--gold)}#st p{font-size:14px}
+#mid{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}
+#fx{display:flex;flex-wrap:wrap;gap:6px}#fx:empty{display:none}.tagp{display:flex;align-items:center;gap:5px;border-radius:20px;padding:4px 11px 4px 7px;color:var(--navy);font-weight:700;font-size:14px}
+.pad{position:relative;border-radius:22px;background:var(--navy2);overflow:hidden;touch-action:none}
+.pad>span{position:absolute;left:0;right:0;text-align:center;color:var(--soft);font-weight:500;pointer-events:none}
+#aim{flex:0 0 27%}#aim>span{bottom:12px}#dial{position:absolute;inset:0 0 38px;background:repeating-linear-gradient(90deg,var(--line) 0 3px,transparent 3px 22px);-webkit-mask:linear-gradient(90deg,transparent,#000 30% 70%,transparent);mask:linear-gradient(90deg,transparent,#000 30% 70%,transparent)}
+#aim i{position:absolute;left:50%;top:0;bottom:38px;width:5px;margin-left:-2.5px;background:var(--gold);border-radius:3px}
+#pull{flex:1}#pull>span{top:14px}#fill{position:absolute;inset:0;transform-origin:50% 0;transform:scaleY(0);background:linear-gradient(#58d66a,#ffc531 55%,#ff4a3d);opacity:.55}
+#knob{position:absolute;left:50%;top:44px;width:84px;height:84px;margin-left:-42px;border-radius:50%;background:#fff;box-shadow:inset -8px -8px 0 #0002,0 8px 0 #0003;pointer-events:none}
+#pct{position:absolute;bottom:14px;left:0;right:0;text-align:center;font-size:34px;pointer-events:none}
+.off{opacity:.45}
+#watch{flex:1;min-height:0;overflow:auto;background:var(--navy2);border-radius:22px;padding:18px;touch-action:pan-y}#watch h2{font-size:27px;margin-bottom:4px}#watch>p{color:var(--soft);line-height:1.45;margin-bottom:12px}
+.row{display:flex;align-items:center;gap:10px;padding:9px 0;font-weight:600;font-size:17px;border-top:1px solid var(--line)}.row .dot{width:18px;height:18px;border-radius:50%;flex:none}.row .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row .s{color:var(--soft);font-variant-numeric:tabular-nums}
+.pick{display:grid;gap:8px;margin:8px 0 14px}.pick button{display:flex;justify-content:space-between;background:var(--navy);border:3px solid transparent;border-radius:14px;padding:13px 14px;font-weight:600}.pick button[aria-pressed=true]{border-color:var(--gold)}.pick span{color:var(--soft);font-weight:500}
+#watch .btn{width:100%;font-size:23px}
+#pow{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;flex:none}
+.slot{min-height:88px;border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-weight:700;font-size:14px;color:var(--navy);box-shadow:0 5px 0 #0004}.slot:active{transform:translateY(4px);box-shadow:none}.slot:disabled{background:none!important;border:2px dashed var(--line);color:var(--soft);box-shadow:none;font-weight:500}
+#see{flex:none;background:var(--navy2);border-radius:14px;padding:12px;font-weight:600;touch-action:none}
+#note{position:fixed;left:16px;right:16px;top:max(16px,env(safe-area-inset-top));background:#fff;color:var(--navy);border-radius:18px;padding:14px 16px;display:flex;gap:12px;align-items:center;font-weight:600;line-height:1.35;z-index:5;pointer-events:none}#note .ib{border-radius:12px;padding:8px;flex:none}#note b{display:block;font-family:"Lilita One";font-weight:400;font-size:20px}
+@media (orientation:landscape) and (max-height:560px){#play{display:grid;grid-template-columns:1fr 1.2fr;grid-template-rows:auto 1fr auto;gap:10px}#top{grid-column:1}#mid{grid-column:2;grid-row:1/4}#pow{grid-column:1;grid-row:3}#fx{grid-column:1;grid-row:2;align-content:start}#pad{flex-direction:row!important}#aim,#pull{flex:1!important;height:100%}.slot{min-height:70px}}
+</style></head><body>
+<main id="join"><h1>Pocket Putt</h1><form id="f" style="display:grid;gap:16px"><label>Room code<input id="ic" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label><label>Your name<input id="in" maxlength="12" autocomplete="nickname" required></label><button class="btn" id="jb">Join game</button><p id="msg" role="status"></p></form></main>
+<main id="play" hidden>
+  <div id="top"><div style="min-width:0"><h2 id="hn"></h2><p id="hs"></p></div><div id="st"></div></div><div id="fx"></div>
+  <div id="mid"><div id="pad" style="flex:1;display:flex;flex-direction:column;gap:12px;min-height:0" hidden>
+      <div class="pad" id="aim"><div id="dial"></div><i></i><span>Swipe to aim</span></div>
+      <div class="pad" id="pull"><div id="fill"></div><span id="pl">Pull down, let go to putt</span><div id="knob"></div><div class="big" id="pct"></div></div>
+      <button id="see">Hold to see the whole course</button></div>
+    <div id="watch"></div></div>
+  <div id="pow"></div>
+</main><div id="note" hidden role="status"></div>
+<script src="vendor/peerjs.min.js"></script><script type="module" src="js/phone.js"></script></body></html>
