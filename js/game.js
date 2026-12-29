@@ -4,7 +4,7 @@ import { LEVELS } from './levels.js';
 import { POWERS } from './powers.js';
 
 export const COLORS = ['#ff5a4f', '#3fa7ff', '#ffd23f', '#58d66a', '#c77dff', '#ff9f1c', '#2de2e6', '#ff8fd0'];
-export const LIMIT = 12, CLOCK = 120, MAX_HELD = 3, MAX_PLAYERS = 8;
+export const LIMIT = 12, CLOCK = 120, MAX_HELD = 5, MAX_PLAYERS = 8;
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
 export class Game {

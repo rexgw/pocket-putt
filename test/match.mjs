@@ -19,3 +19,9 @@ for (let m = 0; m < 6; m++) {
   console.log(n, 'players', (sim / 60).toFixed(0) + ' min', 'longest gap', maxTurn.toFixed(0) + 's', G.ranking().map(p => p.name + ':' + G.total(p)).join(' '));
 }
 console.log(used, count);
+{ // the bag holds five, and a sixth box is left on the course
+  const G = new Game(); G.join('a', 'A'); G.join('b', 'B'); G.start(0); const p = G.players[0];
+  for (let i = 0; i < 5; i++) G.give(p, { active: true }); const box = { active: true }; G.give(p, box);
+  if (p.held.length !== 5 || !box.active) throw Error('bag limit is wrong: ' + p.held.length);
+  console.log('bag limit ok');
+}

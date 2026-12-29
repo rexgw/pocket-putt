@@ -37,7 +37,7 @@ function draw() {
   $('#fx').innerHTML = [...me.fx, ...(me.shield ? ['shield'] : [])].map(k => `<span class="tagp" style="background:${POWERS[k].color}">${icon(k, 18)}${POWERS[k].name}</span>`).join('');
   $('#pad').hidden = !mine; $('#watch').hidden = mine; $('#knob').style.fill = me.color; if (!mine) reset(false); else if (!from) paint();
   const game = ['aim', 'roll', 'intro', 'wait'].includes(phase); $('#pow').hidden = !game;
-  const sk = me.held.join() + phase; if (sk !== slots) { slots = sk; $('#pow').innerHTML = [0, 1, 2].map(i => { const k = me.held[i]; return k ? `<button class="slot" data-i="${i}" style="background:${POWERS[k].color}">${icon(k, 32)}${POWERS[k].name}</button>` : '<button class="slot" disabled>Empty</button>'; }).join(''); for (const b of document.querySelectorAll('.slot[data-i]')) b.onclick = () => { b.disabled = true; setTimeout(() => { b.disabled = false; }, 700); buzz(30); net.send({ t: 'use', i: +b.dataset.i }); }; }
+  const sk = me.held.join() + phase; if (sk !== slots) { slots = sk; $('#pow').innerHTML = [0, 1, 2, 3, 4].map(i => { const k = me.held[i]; return k ? `<button class="slot" data-i="${i}" style="background:${POWERS[k].color}">${icon(k, 28)}<span>${POWERS[k].name}</span></button>` : '<button class="slot" disabled aria-label="Empty slot"></button>'; }).join(''); for (const b of document.querySelectorAll('.slot[data-i]')) b.onclick = () => { b.disabled = true; setTimeout(() => { b.disabled = false; }, 700); buzz(30); net.send({ t: 'use', i: +b.dataset.i }); }; }
   if (mine) return;
   const e = document.createElement('div'); let h, p = '';
   if (phase === 'lobby') { h = S.lead ? 'Pick a course' : 'Waiting to start'; p = S.lead ? '' : 'The first player picks the course and starts the game.'; }
