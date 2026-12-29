@@ -73,8 +73,8 @@ export class World {
       mat: ch === 's' ? 'sand' : ch === 'i' ? 'ice' : BOOST[ch] ? 'boost' : 'grass',
     }))));
     this.cells = this.layers[0]; this.all = this.layers.flat(2);
-    this.statics = []; this.movers = []; this.boxes = []; this.spots = []; this.portals = {};
-    this.build(); this.field();
+    this.statics = []; this.movers = []; this.boxes = []; this.spots = []; this.portals = [];
+    this.build(); this.field(false); for (const a of this.all) a.walk = a.next; this.field(); // `walk` ignores portals, so the opening aim never gives a shortcut away
   }
   cx(c) { return (c - (this.cols - 1) / 2) * CELL; }
   cz(r) { return (r - (this.rows - 1) / 2) * CELL; }
@@ -116,9 +116,13 @@ export class World {
       if (a.ch === 'C') this.cup = { x, y: h, z };
       if (a.ch === 'B') this.boxes.push({ x, y: h, z, active: true, blocked: new Set() });
       if (a.ch === '!') this.spots.push({ x, y: h, z });
-      if ('pPqQkK'.includes(a.ch)) this.portals[a.ch] = { x, y: h, z, cell: a, dir: L.portals?.[a.ch] };
     }
     this.rails();
+    (L.portals || []).forEach((pair, i) => {
+      const ends = pair.map(([c, r, dir, fl = 0]) => { const a = this.cell(c, r, fl), [dx, dz] = DIRS[dir]; return { i, dir, D: [dx, dz], cell: a, x: a.x - dx, y: a.h, z: a.z - dz }; });
+      ends[0].mate = ends[1]; ends[1].mate = ends[0]; this.portals.push(...ends);
+      for (const q of ends) { const [dx, dz] = q.D, ax = Math.abs(dz), az = Math.abs(dx); S.push(upright(rect(q.x - ax - (dx > 0 ? 0.16 : 0), q.x + ax + (dx < 0 ? 0.16 : 0), q.z - az - (dz > 0 ? 0.16 : 0), q.z + az + (dz < 0 ? 0.16 : 0)), q.y - 0.05, q.y + 1.5, 'wall', { portal: true, L: q.cell.L })); }
+    });
     for (const [c0, r0, c1, r1, h = 0] of L.fences || []) {
       const x0 = this.cx(c0) - 1, z0 = this.cz(r0) - 1, x1 = this.cx(c1) - 1, z1 = this.cz(r1) - 1, y = h * STEP;
       S.push(upright(rect(x0 - 0.12, x1 + 0.12, z0 - 0.12, z1 + 0.12), y - 0.05, y + WALL, 'wall', { fence: true, L: h >= 2 && L.upper ? 1 : 0 }));
@@ -186,7 +190,7 @@ export class World {
   }
 
   // walking distance to the cup, used for the default aim, "who is leading", and the test bot
-  field(skip = '') {
+  field(portals = true) {
     const all = this.all, pass = a => a && a.solid && a.ch !== 'X';
     const edge = (a, d) => a.ch === '~' ? null : a.ramp ? a.h + (a.ramp === d ? STEP : OPP[a.ramp] === d ? 0 : STEP / 2) : a.h;
     const cost = a => a.ch === '~' ? 2.5 : a.ch === 'o' ? 2 : 1;
@@ -215,7 +219,7 @@ export class World {
       }
       // a ramp that points at a gap: the landing is the first floor in line that is not higher than the lip
       if (a.ramp) { const [dx, dz] = DIRS[a.ramp], lip = a.h + STEP; if (this.cell(a.c + dx, a.r + dz, a.L)?.ch === '~') for (let i = 2; i < 6; i++) { const b = this.layers.map((_, L) => this.cell(a.c + dx * i, a.r + dz * i, L)).reverse().find(b => b?.solid && b.h <= lip + 0.05); if (b && pass(b)) { a.nb.push([b, 1 + i * 0.6, true]); break; } } }
-      const o = { p: 'P', q: 'Q', k: 'K' }[a.ch]; if (o && this.portals[o] && !skip.includes(a.ch)) a.nb.push([this.portals[o].cell, 0.5, true]);
+      if (portals) for (const q of this.portals) if (q.cell === a) a.nb.push([q.mate.cell, 0.5, q]);
     }
     for (let ch = true, n = 0; ch && n < 600; n++) { ch = false; for (const a of all) for (const [b, k] of a.nb) if (b.f + k < a.f - 1e-6) { a.f = b.f + k; a.next = b; ch = true; } }
   }
@@ -227,7 +231,7 @@ export class World {
   }
   suggestYaw(x, z, y) {
     let a = this.at(x, z, y), n = a;
-    for (let i = 0; i < 3 && n?.next && !(n.ch in { p: 1, q: 1, k: 1 }); i++) { const d0 = [n.next.c - n.c, n.next.r - n.r]; n = n.next; if (n.next && (n.next.c - n.c !== d0[0] || n.next.r - n.r !== d0[1])) break; }
+    for (let i = 0; i < 3 && (n?.walk || n?.next); i++) { const go = n.walk || n.next; const w = n.nb.find(e => e[2]?.D && e[0] === go && !n.walk)?.[2]; if (w) return Math.atan2(w.x - x, -(w.z - z)); const d0 = [go.c - n.c, go.r - n.r]; n = go; const g2 = n.walk || n.next; if (g2 && (g2.c - n.c !== d0[0] || g2.r - n.r !== d0[1])) break; }
     if (!n || n === a) return this.cup ? Math.atan2(this.cup.x - x, -(this.cup.z - z)) : 0;
     return Math.atan2(n.x - x, -(n.z - z));
   }
@@ -264,6 +268,17 @@ export class World {
     for (const b of this.balls) if (b.inPlay && !b.holed) this.stepBall(b, dt);
     this.pairs();
   }
+  // through the front of one ring and out of the front of the other, with speed and angle carried over
+  warp(b) {
+    const p = b.p, v = b.v;
+    for (const q of this.portals) {
+      const rx = p[0] - q.x, rz = p[2] - q.z, [dx, dz] = q.D, front = rx * dx + rz * dz, into = -(v[0] * dx + v[2] * dz); if (front > b.r + 0.06 || front < -0.3 || into <= 0) continue;
+      const side = rx * dz - rz * dx, up = p[1] - q.y; if (Math.abs(side) > 0.76 || up < -0.1 || up > 1.5) continue;
+      const m = q.mate, [ex, ez] = m.D, sv = v[0] * dz - v[2] * dx, o = b.r + 0.08, k = Math.max(b.r - 0.76, Math.min(0.76 - b.r, side));
+      this.events.push({ t: 'portal', id: b.id, x: q.x, y: q.y + 0.7, z: q.z }, { t: 'portal', x: m.x, y: m.y + 0.7, z: m.z });
+      p[0] = m.x + ex * o - ez * k; p[2] = m.z + ez * o + ex * k; p[1] = m.y + Math.max(b.r, up); v[0] = ex * into - ez * sv; v[2] = ez * into + ex * sv; b.portalCd = 0.1; b.still = 0; return true;
+    }
+  }
   stepBall(b, dt) {
     if (Math.abs(b.rT - b.r) > 1e-4) { const d = Math.max(-0.5 * dt, Math.min(0.5 * dt, b.rT - b.r)); b.r += d; if (d > 0) b.p[1] += d; b.asleep = false; b.still = 0; }
     const p = b.p, v = b.v, r = b.r, ghost = b.fx.ghost;
@@ -275,6 +290,7 @@ export class World {
     if (b.portalCd > 0) b.portalCd -= dt;
     v[1] -= G * dt;
     p[0] += v[0] * dt; p[1] += v[1] * dt; p[2] += v[2] * dt;
+    if (this.portals.length && b.portalCd <= 0) this.warp(b);
     b.ground = false; let gn = null, moverTouch = false;
     const cand = []; for (const L of [this.statics, this.movers]) for (const c of L) if (!(ghost && c.kind === 'obs') && this.near(c, p, r + 0.05)) cand.push(c);
     for (let k = 0; k < 6; k++) {
@@ -302,14 +318,6 @@ export class World {
       if (cell?.boost) { const D = DIRS[cell.boost], along = v[0] * D[0] + v[2] * D[1]; if (along < 15) { v[0] += D[0] * 45 * dt; v[2] += D[1] * 45 * dt; } if (!b.boosting) { b.boosting = true; this.events.push({ t: 'boost', x: p[0], y: p[1], z: p[2] }); } } else b.boosting = false;
       if (sp > 1e-6) { const k = Math.max(0, 1 - (mu * dt + dr * sp * dt) / sp); v[0] *= k; v[1] *= k; v[2] *= k; }
       if (sp < 0.14 && slope < mu + 0.4 && !cell?.boost && !moverTouch) { b.still += dt; if (b.still > 0.18) { b.asleep = true; v[0] = v[1] = v[2] = 0; } } else b.still = 0;
-      if (b.portalCd <= 0 && cell) for (const [i, o] of ['pP', 'qQ', 'kK']) if (cell.ch === i && this.portals[o]) {
-        const q = this.portals[i], w = this.portals[o];
-        if (Math.hypot(p[0] - q.x, p[2] - q.z) < 0.7) {
-          const D = DIRS[w.dir || 'N'], s = Math.max(2.2, Math.min(12, sp * 0.9));
-          this.events.push({ t: 'portal', id: b.id, k: i, x: q.x, y: q.y, z: q.z }, { t: 'portal', x: w.x, y: w.y, z: w.z });
-          p[0] = w.x; p[1] = w.y + r; p[2] = w.z; v[0] = D[0] * s; v[1] = 0; v[2] = D[1] * s; b.portalCd = 0.4; b.asleep = false;
-        }
-      }
       this.cupPull(b, dt);
     } else b.still = 0;
     for (const x of this.boxes) {

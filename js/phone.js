@@ -35,7 +35,7 @@ function draw() {
   $('#hn').textContent = hole && phase !== 'lobby' ? hole.name : me.name; $('#hs').textContent = hole && phase !== 'lobby' ? `Hole ${hole.n} of ${hole.of}, par ${hole.par}` : 'You\'re in';
   $('#st').innerHTML = phase === 'lobby' ? `<span style="display:block;width:30px;height:30px;border-radius:50%;background:${me.color}"></span>` : `<b>${me.strokes}</b><p>${Math.floor(me.clock / 60)}:${String(me.clock % 60).padStart(2, '0')} left</p>`;
   $('#fx').innerHTML = [...me.fx, ...(me.shield ? ['shield'] : [])].map(k => `<span class="tagp" style="background:${POWERS[k].color}">${icon(k, 18)}${POWERS[k].name}</span>`).join('');
-  $('#pad').hidden = !mine; $('#watch').hidden = mine; $('#knob').style.background = me.color; if (!mine) reset(false);
+  $('#pad').hidden = !mine; $('#watch').hidden = mine; $('#knob').style.fill = me.color; if (!mine) reset(false); else if (!from) paint();
   const game = ['aim', 'roll', 'intro', 'wait'].includes(phase); $('#pow').hidden = !game;
   const sk = me.held.join() + phase; if (sk !== slots) { slots = sk; $('#pow').innerHTML = [0, 1, 2].map(i => { const k = me.held[i]; return k ? `<button class="slot" data-i="${i}" style="background:${POWERS[k].color}">${icon(k, 32)}${POWERS[k].name}</button>` : '<button class="slot" disabled>Empty</button>'; }).join(''); for (const b of document.querySelectorAll('.slot[data-i]')) b.onclick = () => { b.disabled = true; setTimeout(() => { b.disabled = false; }, 700); buzz(30); net.send({ t: 'use', i: +b.dataset.i }); }; }
   if (mine) return;
@@ -52,18 +52,30 @@ function draw() {
   for (const b of $('#watch').querySelectorAll('[data-c]')) b.onclick = () => net.send({ t: 'course', c: b.dataset.c === 'all' ? 'all' : +b.dataset.c });
   if ($('#go')) $('#go').onclick = () => net.send({ t: 'start' }); if ($('#nx')) $('#nx').onclick = () => net.send({ t: 'next' });
 }
-// aim: slow swipes are fine, fast swipes are coarse
-let ax = null, at = 0, acc = 0, dial = 0, flush = 0; const aim = $('#aim'), pull = $('#pull');
-aim.onpointerdown = e => { aim.setPointerCapture(e.pointerId); ax = e.clientX; at = e.timeStamp; };
-aim.onpointermove = e => { if (ax === null) return; const d = e.clientX - ax, v = Math.abs(d) / Math.max(4, e.timeStamp - at); ax = e.clientX; at = e.timeStamp; acc += d * (0.0022 + Math.min(0.0075, v * 0.007)); dial += d; $('#dial').style.backgroundPositionX = dial + 'px'; };
-aim.onpointerup = aim.onpointercancel = () => { ax = null; };
-let py = null, pw = 0, sentP = 0;
-function reset(tell = true) { const had = py !== null || pw; py = null; pw = 0; paint(); if (tell && had) net.send({ t: 'pull', v: 0 }); sentP = 0; }
-function paint() { const H = pull.clientHeight - 150; $('#fill').style.transform = `scaleY(${pw})`; $('#knob').style.transform = `translateY(${pw * Math.max(40, H)}px)`; $('#pct').textContent = pw ? Math.round(pw * 100) + '%' : ''; $('#pl').textContent = pw ? 'Slide back up to cancel' : 'Pull down, let go to putt'; }
-pull.onpointerdown = e => { pull.setPointerCapture(e.pointerId); py = e.clientY; pw = 0; };
-pull.onpointermove = e => { if (py === null) return; pw = Math.max(0, Math.min(1, (e.clientY - py - 14) / Math.max(120, Math.min(300, innerHeight - py - 30)))); paint(); };
-pull.onpointerup = () => { if (py === null) return; const v = pw; if (v >= 0.03) { if (acc) net.send({ t: 'aim', d: acc }); acc = 0; net.send({ t: 'shoot', v }); buzz(20 + v * 50); py = null; pw = 0; sentP = 0; paint(); } else reset(); };
-pull.onpointercancel = () => reset();
-const see = on => e => { e.preventDefault(); net.send({ t: 'view', on }); }; $('#see').onpointerdown = see(true); $('#see').onpointerup = $('#see').onpointercancel = $('#see').onpointerleave = see(false);
-setInterval(() => { if (!net || !S?.turn) return; if (acc) { net.send({ t: 'aim', d: acc }); acc = 0; } if (pw !== sentP) { sentP = pw; net.send({ t: 'pull', v: pw }); } }, 33);
+// Slingshot: put a finger anywhere on the pad and pull back. Direction and power are both read from the same drag, and the ball flies the opposite way.
+const pad = $('#sling'), DEAD = 16, TAUT = 0.03; let from = null, pull = { v: 0, a: 0 }, trail = [], sent = '0', turn = 0;
+const reach = () => Math.min(270, Math.max(150, pad.clientHeight * 0.55));
+const rest = () => [pad.clientWidth / 2, Math.min(pad.clientHeight * 0.36, pad.clientHeight - 90)];
+function reset(tell = true) { const had = from || pull.v; from = null; pull = { v: 0, a: 0 }; trail = []; turn = 0; paint(); if (tell && had) net.send({ t: 'pull', v: 0 }); sent = '0'; }
+function read(x, y) { const dx = x - from[0], dy = y - from[1], d = Math.hypot(dx, dy); return d < DEAD ? { v: 0, a: 0, dx, dy } : { v: Math.min(1, (d - DEAD) / reach() + TAUT), a: Math.atan2(-dx, dy), dx, dy }; }
+function paint() {
+  const [hx, hy] = from ? from.slice(2) : rest(), R = reach(), { v, a } = pull, d = v ? DEAD + (v - TAUT) * R : 0, kx = hx - Math.sin(a) * d, ky = hy + Math.cos(a) * d, set = (e, o) => { for (const k in o) e.setAttribute(k, o[k]); };
+  [...$('#rings').children].forEach((c, i) => set(c, { cx: hx, cy: hy, r: DEAD + R * (i + 1) / 3 })); set($('#home'), { cx: hx, cy: hy }); set($('#knob'), { cx: kx, cy: ky }); set($('#band'), { d: v ? `M${hx} ${hy}L${kx} ${ky}` : '' });
+  const L = 46 + v * 90, W = 13 + v * 13, s = Math.sin(a), c = -Math.cos(a), P = (f, r) => `${hx + s * f - c * r} ${hy + c * f + s * r}`; // the way the ball will go
+  set($('#shot'), { d: v ? `M${P(18, -W * 0.4)}L${P(L, -W * 0.4)}L${P(L, -W)}L${P(L + W * 1.7, 0)}L${P(L, W)}L${P(L, W * 0.4)}L${P(18, W * 0.4)}Z` : '', fill: v > 0.75 ? '#ff4a3d' : v > 0.4 ? '#ffc531' : '#58d66a' });
+  $('#pct').textContent = v ? Math.round(v * 100) + '%' : ''; $('#pl').textContent = v ? 'Let go to putt, slide back to cancel' : 'Pull back to aim and set power';
+}
+pad.onpointerdown = e => { if (from) return; const b = pad.getBoundingClientRect(); pad.setPointerCapture(e.pointerId); from = [e.clientX, e.clientY, e.clientX - b.left, e.clientY - b.top, e.pointerId]; trail = []; paint(); };
+pad.onpointermove = e => { if (!from || e.pointerId !== from[4]) return; pull = read(e.clientX, e.clientY); trail.push([e.timeStamp, pull]); if (trail.length > 30) trail.shift(); paint(); };
+pad.onpointerup = e => {
+  if (!from || e.pointerId !== from[4]) return; let p = pull;
+  // a lifting thumb rolls a few pixels: use where it was a moment before, unless it was really still moving
+  const old = [...trail].reverse().find(q => e.timeStamp - q[0] > 55)?.[1]; if (p.v && old?.v && Math.hypot(old.dx - p.dx, old.dy - p.dy) < 9) p = old;
+  if (p.v) { net.send({ t: 'shoot', v: p.v, a: p.a }); buzz(20 + p.v * 50); from = null; pull = { v: 0, a: 0 }; sent = '0'; paint(); } else reset();
+};
+pad.onpointercancel = () => reset(); addEventListener('resize', paint);
+const hold = (el, down, up) => { el.onpointerdown = e => { e.preventDefault(); down(); }; el.onpointerup = el.onpointercancel = el.onpointerleave = up; };
+hold($('#see'), () => net.send({ t: 'view', on: true }), () => net?.send({ t: 'view', on: false }));
+hold($('#tl'), () => { turn = -1; }, () => { turn = 0; }); hold($('#tr'), () => { turn = 1; }, () => { turn = 0; });
+setInterval(() => { if (!net || !S?.turn) return; if (turn && !pull.v) net.send({ t: 'aim', d: turn * 0.055 }); const k = pull.v ? pull.v.toFixed(3) + pull.a.toFixed(3) : '0'; if (k !== sent) { sent = k; net.send({ t: 'pull', v: pull.v, a: pull.a }); } }, 33);
 document.addEventListener('contextmenu', e => e.preventDefault()); document.addEventListener('gesturestart', e => e.preventDefault());

@@ -88,8 +88,8 @@ room = hostRoom(code, {
   onMessage(id, m) {
     if (m.t === 'join') { const p = G.join(id, m.name); if (!p) { room.send(id, { t: 'full' }); return room.drop(id); } sent.delete(id); if (G.phase === 'lobby') sfx.pickup(); return; }
     const p = G.player(id); if (!p) return; const lead = G.leader() === p;
-    if (m.t === 'aim') G.aim(id, m.d); if (m.t === 'pull') G.setPull(id, m.v);
-    if (m.t === 'shoot') { G.shoot(id, m.v); dirty = true; } if (m.t === 'use') { G.use(id, m.i | 0); dirty = true; }
+    if (m.t === 'aim') G.aim(id, m.d); if (m.t === 'pull') G.setPull(id, m.v, m.a);
+    if (m.t === 'shoot') { G.shoot(id, m.v, m.a); dirty = true; } if (m.t === 'use') { G.use(id, m.i | 0); dirty = true; }
     if (m.t === 'view' && G.cur === p) { over = !!m.on; dirty = true; }
     if (lead && m.t === 'course') setCourse(m.c); if (lead && m.t === 'start') start();
     if (lead && m.t === 'next') { if (G.phase === 'holeEnd') G.next(); else if (G.phase === 'final') G.toLobby(); }

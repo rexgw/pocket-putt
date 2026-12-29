@@ -6,7 +6,7 @@ Party mini golf. The 3D course runs on a TV or laptop, and up to 8 people putt f
 2. Scan the QR code on each phone, or open the same site and type the 4-letter code.
 3. The first player to join picks a course and starts.
 
-**Controls:** swipe to aim, pull down and let go to putt. Tap a held power-up to use it, on anyone's turn.
+**Controls:** pull back anywhere on the pad like a slingshot. The direction aims, the length sets the power, and letting go putts. Tap a held power-up to use it, on anyone's turn.
 
 **Rules:** turn-based. Lowest total wins. 12 strokes and 2 minutes of aiming time per player per hole. Going off the course costs one stroke.
 
@@ -19,7 +19,7 @@ Party mini golf. The 3D course runs on a TV or laptop, and up to 8 people putt f
 | Volcano | Hard | Lava Walk, Crusher Alley, Double Jump, The Spiral, Obsidian Maze, Caldera |
 | Orbital Works | Expert | The Overpass, Drop Shaft, Launch Bay, Grand Junction, Tightrope, Event Horizon |
 
-Holes are ASCII maps in `js/levels.js`, with an optional second map for a stacked floor. Portals are fixed: a ring with teeth pointing in is an entrance, and the ring of the same colour with fins pointing out is its exit. Power-ups are listed in `js/powers.js`, with their effects in `js/game.js`.
+Holes are ASCII maps in `js/levels.js`, with an optional second map for a stacked floor. Portals are fixed gates on the course edges. They work both ways, open only at the front, and carry speed and angle through. Power-ups are listed in `js/powers.js`, with their effects in `js/game.js`.
 
 ## Models and lighting
 

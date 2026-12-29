@@ -9,7 +9,7 @@ const THEMES = [
   { sky: ['#140a1c', '#7d261b'], fog: '#3f1416', ground: '#ff5a1f', hazard: null, tile: ['#5d6384', '#4e5473'], deck: ['#b7b2cf', '#a6a1c0'], side: '#2c2436', wall: '#8f98c4', block: '#5a4fa0', mover: '#ff3b3b', arm: '#ffa41f', sand: ['#8c7d78', '#83746f'], sun: '#ffe2cc', key: 3.2, env: 0.55, exposure: 1.0, oob: '#ff9d2e' },
   { sky: ['#03050f', '#0d1738'], fog: '#070c1e', ground: '#0a1230', hazard: null, tile: ['#4f6596', '#465a88'], deck: ['#dbe3f4', '#c8d3ea'], side: '#1d2744', wall: '#aab9dc', block: '#e08a1e', mover: '#ff3b4b', arm: '#ff8a1f', sand: ['#8c9cc0', '#8293b8'], sun: '#fff6ea', key: 3.6, env: 0.85, exposure: 1.0, space: true, oob: '#8fd3ff' },
 ];
-const PAIR = { p: '#9a4dff', q: '#12d9a4', k: '#ff7a1a' };
+const PAIR = ['#8f3dff', '#0fd6a0', '#ff7a1a'];
 const col = c => new THREE.Color(c);
 const canvasTex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
 const rng = s => () => (s = Math.imul(s ^ s >>> 15, 2246822507) + 0x9e3779b9 | 0, ((s ^ s >>> 13) >>> 0) / 4294967296);
@@ -93,7 +93,7 @@ export class Renderer {
     // solids; deck pieces get their own see-through materials so a ball underneath stays visible
     const mat = (color, L, o = {}) => { const m = lam(color, { roughness: 0.55, ...o, ...(L ? { transparent: true } : {}) }); if (L) this.deckMats.push(m); return m; }, put = (list, m) => { if (list.length) add(mergeGeo(list), m); };
     for (const L of [0, 1]) {
-      const of = k => world.statics.filter(c => c.kind === k && (c.L || 0) === L);
+      const of = k => world.statics.filter(c => c.kind === k && !c.portal && (c.L || 0) === L);
       put(of('floor').map(c => prismGeo(c)), mat(th.side, L, { flatShading: true, roughness: 0.8 })); put(of('wall').map(c => railGeo(c)), mat(th.wall, L, th.space ? { metalness: 0.5, roughness: 0.38 } : {}));
     }
     const blocks = world.all.filter(a => a.ch === 'X').map(a => [a.x, a.h, a.z]); if (blocks.length) for (const m of pieces('block', { paint: paint(th.block), glow: glow('#fff') }, blocks)) g.add(m);
@@ -103,12 +103,14 @@ export class Renderer {
     }
     this.tiles(world, th, add);
     this.movers(world, th); this.cup(world); this.boxes = world.boxes.map(b => this.box(b));
-    for (const [k, p] of Object.entries(world.portals)) {
-      const out = k < 'a', color = PAIR[k.toLowerCase()], G = piece(out ? 'portal_out' : 'portal_in', { paint: paint(color), glow: glow(color, 2.4) }), plane = o => new THREE.Mesh(new THREE.CircleGeometry(0.76, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial(o));
-      const base = plane({ color: '#07040f' }), d = plane({ map: this.swirl, color: hot(color, out ? 0.9 : 2.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }); base.position.y = 0.012; d.position.y = 0.02; G.add(base, d); G.position.set(p.x, p.y, p.z); if (out) G.rotation.y = -Math.atan2(DIRS[p.dir || 'N'][0], -DIRS[p.dir || 'N'][1]); g.add(G);
-      this.anim.push(t => { d.rotation.y = t * (out ? 1.2 : -2.4); });
-      if (out) { const c = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 1.1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: this.chev, color: hot(color, 2), transparent: true, depthWrite: false })); c.position.set(0, 0.03, -1.35); if (world.at(p.x + DIRS[p.dir][0] * 2, p.z + DIRS[p.dir][1] * 2, p.y + 0.2)?.solid) G.add(c); }
-    }
+    this.gates = world.portals.map(q => { // each gate owns its materials so it can fade when it stands in front of the ball
+      const color = PAIR[q.i], own = Object.fromEntries(['Steel', 'Dark'].map(k => { const m = PBR[k].clone(); m.keep = false; m.transparent = true; return [k, m]; })), set = { ...own, paint: paint(color, { transparent: true, metalness: 0.4 }), glow: glow(color, 3) }; set.glow.transparent = true;
+      const G = piece('gate', set), disc = (r, o) => new THREE.Mesh(new THREE.CircleGeometry(r, 48), new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, ...o }));
+      const base = disc(0.76, { color: hot(color, 0.16) }), a = disc(0.75, { map: this.swirl, color: hot(color, 1.5), blending: THREE.AdditiveBlending, depthWrite: false }), b = disc(0.5, { map: this.swirl, color: hot(color, 2.4), blending: THREE.AdditiveBlending, depthWrite: false });
+      [base, a, b].forEach((m, n) => { m.rotation.y = Math.PI; m.position.set(0, 0.72, -0.012 - n * 0.012); G.add(m); }); G.position.set(q.x, q.y, q.z); G.rotation.y = -Math.atan2(q.D[0], -q.D[1]); g.add(G);
+      const pool = new THREE.Mesh(new THREE.PlaneGeometry(2, 1.7).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: this.halo ||= keep(canvasTex(64, 64, (c, w) => { const f = c.createRadialGradient(32, 64, 2, 32, 64, 40); f.addColorStop(0, '#ffffffb0'); f.addColorStop(1, '#ffffff00'); c.fillStyle = f; c.fillRect(0, 0, w, w); })), color: hot(color, 0.8), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); pool.position.set(0, 0.02, -0.85); G.add(pool);
+      this.anim.push(t => { a.rotation.z = t * 1.1; b.rotation.z = -t * 2.3; }); return { q, fade: 1, mats: [...Object.values(set), base.material, a.material, b.material] };
+    });
     this.decor(world, th); this.arrow.visible = false;
   }
   tiles(world, th, add) {
@@ -153,8 +155,10 @@ export class Renderer {
     this.anim.push(t => { const p = fg.attributes.position; for (let i = 0; i < p.count; i++) p.array[i * 3 + 2] = Math.sin(t * 5 - base[i * 3] * 4) * 0.12 * base[i * 3]; p.needsUpdate = true; if (this.mag.visible) { const k = 1 - (t * 0.8) % 1; this.mag.scale.setScalar(0.5 + k * 4); this.mag.material.opacity = 1 - k * 0.9; } });
   }
   box(b) {
-    const m = piece('crate', { paint: paint('#ffa800', { metalness: 0.3, roughness: 0.3, emissive: '#ff8a00', emissiveIntensity: 0.16 }), glow: glow('#ffd86b', 3) }); this.g.add(m); m.scale.setScalar(1);
-    this.anim.push((t, dt) => { const k = b.active ? 1 : 0; m.scale.setScalar(Math.max(0.001, m.scale.x + (k - m.scale.x) * Math.min(1, dt * 9))); m.position.set(b.x, b.y + 0.75 + Math.sin(t * 2.4 + b.x) * 0.1, b.z); m.rotation.y = t * 1.3; }); return m;
+    // glassy, so the course behind stays readable: faint panels, a slightly stronger frame, a clear question mark
+    const see = (m, o) => Object.assign(m, { transparent: true, opacity: o, depthWrite: false }), m = piece('crate', { paint: see(paint('#ffb020', { metalness: 0.2, roughness: 0.25, emissive: '#ff9a00', emissiveIntensity: 0.35 }), 0.42), Navy: see(paint('#7fb4ff', { roughness: 0.1 }), 0.1), glow: see(glow('#ffd86b', 2.2), 0.8) }); m.traverse(o => { o.castShadow = false; o.renderOrder = 3; }); this.g.add(m);
+    const spot = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: hot('#ffc531', 1.4), transparent: true, opacity: 0.7, depthWrite: false })); spot.position.set(b.x, b.y + 0.02, b.z); this.g.add(spot); m.scale.setScalar(1);
+    this.anim.push((t, dt) => { const k = b.active ? 1 : 0; m.scale.setScalar(Math.max(0.001, m.scale.x + (k - m.scale.x) * Math.min(1, dt * 9))); m.position.set(b.x, b.y + 0.75 + Math.sin(t * 2.4 + b.x) * 0.1, b.z); m.rotation.y = t * 1.3; spot.rotation.y = t * 1.3; spot.visible = b.active; }); return m;
   }
   env(i) { // one small HDR room per theme, prefiltered for reflections
     if (this.envs[i]) return this.envs[i]; const th = THEMES[i], S = new THREE.Scene(), B = (c, k) => new THREE.MeshBasicMaterial({ color: hot(c, k), side: THREE.DoubleSide });
@@ -173,7 +177,7 @@ export class Renderer {
     const rand = rng(world.level.name.length * 977 + world.rows * 31 + 7), set = world.level.set, spots = [], W = world.cols + 1, H = world.rows + 1;
     for (let i = 0; i < 700 && spots.length < 90; i++) {
       const x = (rand() * 2 - 1) * (W + 26), z = (rand() * 2 - 1) * (H + 26); let ok = true;
-      for (let dx = -2; dx <= 2 && ok; dx += 2) for (let dz = -2; dz <= 2; dz += 2) { const a = world.at(x + dx, z + dz); if (a) { ok = false; break; } }
+      for (let dx = -10; dx <= 10 && ok; dx += 2) for (let dz = -10; dz <= 10; dz += 2) { if (Math.abs(dx) + Math.abs(dz) < 15 && world.at(x + dx, z + dz)?.solid) { ok = false; break; } } // room for the camera behind a ball at the edge
       if (z > H && Math.abs(x) < 9 && z < H + 13) ok = false; // keep the tee camera clear
       if (ok) spots.push([x, z, 0.7 + rand() * 0.8, rand() * 6.28, rand()]);
     }
@@ -253,6 +257,11 @@ export class Renderer {
   }
   // fade the deck when it is between the camera and the ball in play
   seeThrough(G, dt) {
+    for (const g of this.gates) { // a gate between the camera and the ball
+      const q = g.q, b = G.phase === 'intro' || G.phase === 'lobby' ? null : G.cur?.ball.p, c = this.cam.position; let hide = false;
+      if (b) { const f = p => (p.x - q.x) * q.D[0] + (p.z - q.z) * q.D[1], db = f({ x: b[0], z: b[2] }), dc = f(c); if (db * dc < 0) { const k = db / (db - dc), y = b[1] + (c.y - b[1]) * k, s = (b[0] + (c.x - b[0]) * k - q.x) * q.D[1] - (b[2] + (c.z - b[2]) * k - q.z) * q.D[0]; hide = Math.abs(s) < 1.4 && y > q.y - 0.2 && y < q.y + 1.9; } }
+      g.fade += ((hide ? 0.16 : 1) - g.fade) * Math.min(1, dt * 8); for (const m of g.mats) { m.opacity = g.fade; if (m.blending !== THREE.AdditiveBlending) m.depthWrite = g.fade > 0.9; }
+    }
     if (!this.deckMats.length) return; let hide = false; const w = this.world, f = G.phase === 'intro' || G.phase === 'lobby' ? null : G.cur?.ball.p, c = this.cam.position;
     if (f) for (let i = 0; i <= 40 && !hide; i++) { const k = i / 40, x = f[0] + (c.x - f[0]) * k, y = f[1] + (c.y - f[1]) * k, z = f[2] + (c.z - f[2]) * k, u = w.cell(Math.round(x / 2 + (w.cols - 1) / 2), Math.round(z / 2 + (w.rows - 1) / 2), 1); if (u?.solid && y < u.h && y > u.h - 1.6 && f[1] < u.h - 0.1) hide = true; }
     this.fade += ((hide ? 0.24 : 1) - this.fade) * Math.min(1, dt * 7); for (const m of this.deckMats) { m.opacity = this.fade; m.depthWrite = this.fade > 0.9; }
@@ -268,9 +277,9 @@ export class Renderer {
     else if (overview && G.phase !== 'holeEnd') { fit(); ease = 5; }
     else if (G.phase === 'holeEnd' || G.phase === 'final') { const c = w.cup; P.set(c.x + Math.sin(t * 0.3) * 8, c.y + 5, c.z + Math.cos(t * 0.3) * 8); L.set(c.x, c.y + 0.5, c.z); ease = 2; }
     else if (G.cur) {
-      const b = G.cur.ball, B = G.bombs[0]; let yaw = G.yaw;
-      if (G.phase === 'roll') { const s = Math.hypot(b.v[0], b.v[2]); if (s > 2 && !b.holed) this.wantYaw = Math.atan2(b.v[0], -b.v[2]); yaw = this.wantYaw ?? G.yaw; } else this.wantYaw = G.yaw;
-      const d = Math.atan2(Math.sin(yaw - this.camYaw), Math.cos(yaw - this.camYaw)); this.camYaw += d * Math.min(1, dt * (G.phase === 'roll' ? 1.3 : 9));
+      const b = G.cur.ball, B = G.bombs[0]; let yaw = G.base;
+      if (G.phase === 'roll') { const s = Math.hypot(b.v[0], b.v[2]); if (s > 2 && !b.holed) this.wantYaw = Math.atan2(b.v[0], -b.v[2]); yaw = this.wantYaw ?? G.base; } else this.wantYaw = G.yaw;
+      const d = Math.atan2(Math.sin(yaw - this.camYaw), Math.cos(yaw - this.camYaw)); this.camYaw += d * Math.min(1, dt * (G.phase === 'roll' ? 1.3 : 7));
       if (B) { behind(B.x, B.y, B.z, this.camYaw, 8, 6, 0); ease = 5; } else behind(b.p[0], Math.max(0, b.p[1] - b.r), b.p[2], this.camYaw, 6.2, 4, 2.6);
       if (G.phase === 'roll') ease = 6;
     } else fit();

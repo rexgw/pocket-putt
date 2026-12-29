@@ -110,11 +110,16 @@ for i in range(4):
 done('sail', [bev(sail, .022), bev(box(2.05, .3, .09, (1.13, 0, 0), 'Gold'), .015), bev(box(.12, .31, .66, (2.14, 0, 0), 'Paint'), .02)])
 done('millhub', [bev(lathe([(0, 0), (.33, 0), (.33, .16), (.2, .3), (0, .3)], 'Gold', 32), .025)] + ring(6, .25, lambda p, a: bolt((*p, .235), .03)))
 
-# ---- portals: the way in has teeth that point inward, the way out has fins that point outward
-def portal(out):
-    r = lathe([(.76, 0), (1.0, 0), (.95, .09), (.81, .09)], 'Steel', 64); cut(r, *ring(16, .885, lambda p, a: box(.06, .035, .06, (*p, .1), rot=a))); ps = [bev(r, .012), lathe([(.72, 0), (.775, 0), (.775, .06), (.72, .06)], 'Glow', 64)]
-    tri = [(-.1, -.13), (.13, 0), (-.1, .13), (-.045, 0)]; ps += ring(8, .885, lambda p, a: bev(poly(tri, .07, (*p, .1), 'Glow', (0, 0, a + (0 if out else math.pi))), .012, 1)); return ps
-done('portal_in', portal(False)); done('portal_out', portal(True))
+# ---- portal gate: a standing ring in an armoured frame with a solid back. +Y is the front, z = 0 is the floor
+ZC = .72; flat = lambda y: (math.pi / 2, 0, 0)
+frame = box(1.98, .15, 1.5, (0, -.075, .75)); cut(frame, *[poly([(s * 1.0, .1), (s * .62, .1), (s * 1.0, -.3)], .4, (0, -.075, 1.45), rot=(math.pi / 2, 0, 0)) for s in (1, -1)], cyl(.8, .1, (0, 0, ZC), n=64, rot=(math.pi / 2, 0, 0)), *[box(.3, .06, .34, (s * .8, -.15, .3)) for s in (1, -1)])
+rim = lathe([(.765, 0), (.93, 0), (.93, .05), (.885, .1), (.8, .1), (.765, .06)], 'Steel', 72); cut(rim, *ring(12, .85, lambda p, a: box(.09, .05, .08, (*p, .1), rot=a), TAU / 24)); rim = bev(rim, .012)
+tube = lathe([(.715, .01), (.775, .01), (.775, .07), (.715, .07)], 'Glow', 72); clamps = ring(6, .86, lambda p, a: bev(box(.24, .16, .13, (*p, .07), 'Dark', rot=a), .02), TAU / 12) + ring(6, .9, lambda p, a: bolt((*p, .14), .032), TAU / 12)
+for o in [rim, tube, *clamps]: put(o, (0, 0, ZC), (-math.pi / 2, 0, 0))
+def clip(o):  # nothing may poke through the floor
+    c = box(3, 3, 1, (0, 0, -.5)); return cut(o, c)
+feet = [bev(box(.34, .3, .12, (s * .83, .0, .06), 'Dark'), .025) for s in (1, -1)]
+done('gate', [bev(frame, .03), clip(rim), clip(tube), [clip(c) for c in clamps], feet])
 
 # ---- cup sleeve and flagstick
 done('cup', [bev(lathe([(.45, -.02), (.6, -.02), (.6, .012), (.57, .03), (.47, .03), (.45, .01)], 'White', 56), .008), ring(8, .53, lambda p, a: cyl(.018, .02, (*p, .026), 'Dark', 12))])

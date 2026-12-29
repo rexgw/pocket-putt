@@ -10,7 +10,7 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 export class Game {
   constructor(on = () => {}) {
     this.on = on; this.players = []; this.phase = 'lobby'; this.course = 0; this.holes = []; this.hi = 0;
-    this.world = null; this.cur = null; this.yaw = 0; this.pull = 0; this.time = 0; this.bombs = []; this.acc = 0; this.log = [];
+    this.world = null; this.cur = null; this.yaw = this.base = 0; this.pull = 0; this.time = 0; this.bombs = []; this.acc = 0; this.log = [];
   }
   get level() { return this.holes[this.hi]; }
   get active() { return this.players.filter(p => p.connected); }
@@ -69,18 +69,21 @@ export class Game {
     }
     const p = this.cur, b = p.ball;
     if (!b.inPlay) w.place(b, w.tee.x, w.tee.y, w.tee.z);
-    this.yaw = w.suggestYaw(b.p[0], b.p[2], b.p[1]); this.pull = 0; this.phase = 'aim'; this.time = 0; p.away = 0;
+    this.look(w.suggestYaw(b.p[0], b.p[2], b.p[1])); this.pull = 0; this.phase = 'aim'; this.time = 0; p.away = 0;
     this.on('turn', p);
   }
-  aim(id, d) { if (this.phase === 'aim' && this.cur?.id === id && Number.isFinite(d)) this.yaw += Math.max(-1, Math.min(1, d)); }
-  setPull(id, v) { if (this.phase === 'aim' && this.cur?.id === id) this.pull = Math.max(0, Math.min(1, +v || 0)); }
+  look(yaw) { this.base = this.yaw = yaw; }
+  // turn the camera (and the aim with it)
+  aim(id, d) { if (this.phase === 'aim' && this.cur?.id === id && Number.isFinite(d)) this.look(this.base + Math.max(-1, Math.min(1, d))); }
+  // slingshot: v is the pull length 0..1, a is the shot angle relative to the camera. Letting go at 0 puts the aim back.
+  setPull(id, v, a = 0) { if (this.phase !== 'aim' || this.cur?.id !== id) return; this.pull = Math.max(0, Math.min(1, +v || 0)); this.yaw = this.base + (this.pull && Number.isFinite(a) ? a : 0); }
   get canShoot() { return this.phase === 'aim' && this.world.settled() && !this.bombs.length; }
   // what the arrow shows (and what a shot uses), stun wobble included
   get aimYaw() { const t = this.now || 0; return this.yaw + (this.cur?.pending.stun ? 0.34 * Math.sin(t * 2.3) + 0.17 * Math.sin(t * 4.1 + 1) : 0); }
   get aimPull() { const t = this.now || 0; return this.pull && this.cur?.pending.stun ? Math.max(0.03, Math.min(1, this.pull * (1 + 0.35 * Math.sin(t * 5.3)))) : this.pull; }
-  shoot(id, v) {
+  shoot(id, v, a = 0) {
     if (this.cur?.id !== id || !this.canShoot) return false;
-    this.setPull(id, v); if (this.pull < 0.03) { this.pull = 0; return false; }
+    this.setPull(id, v, a); if (this.pull < 0.03) { this.pull = 0; return false; }
     const p = this.cur, b = p.ball, w = this.world, pow = Math.pow(this.aimPull, 1.25);
     const speed = (0.5 + (MAX_SPEED - 0.5) * pow) * (p.pending.power ? 1.7 : 1);
     b.fx = p.pending; p.pending = {}; p.strokes++;
@@ -126,7 +129,7 @@ export class Game {
         const q = pick(open), a = p.ball, b = q.ball, pa = a.p, pb = b.p; hit.push(q);
         a.p = [pb[0], pb[1] - b.r + a.r, pb[2]]; b.p = [pa[0], pa[1] - a.r + b.r, pa[2]];
         for (const c of [a, b]) { c.asleep = false; c.still = 0; c.safe = [c.p[0], c.p[1] - c.r, c.p[2]]; }
-        this.yaw = this.cur ? w.suggestYaw(this.cur.ball.p[0], this.cur.ball.p[2], this.cur.ball.p[1]) : this.yaw;
+        if (this.cur) this.look(w.suggestYaw(this.cur.ball.p[0], this.cur.ball.p[2], this.cur.ball.p[1]));
       }
     }
     if (k === 'bomb') {
