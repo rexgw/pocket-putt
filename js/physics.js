@@ -1,5 +1,5 @@
 // Pure physics: no rendering, no DOM. Every solid is a convex polygon in a (U,V) plane extruded along W.
-export const CELL = 2, STEP = 0.7, WALL = 0.5, BASE = -1.3, KILL_Y = -0.85;
+export const CELL = 2, STEP = 0.7, WALL = 0.5, SLAB = 0.24, BASE = -1.3, KILL_Y = -0.85;
 export const R0 = 0.2, R_BIG = 0.42, CUP_R = 0.45, G = 18, DT = 1 / 240;
 export const MAX_SPEED = 19;
 const FRICTION = { grass: 1.7, sand: 10, ice: 0.25, boost: 0.6 };
@@ -66,54 +66,62 @@ export class World {
   constructor(level) {
     this.level = level; this.t = 0; this.balls = []; this.events = []; this.tornadoes = [];
     this.rows = level.map.length; this.cols = level.map[0].length;
-    this.cells = level.map.map((row, r) => [...row].map((ch, c) => ({
-      ch, c, r, x: this.cx(c), z: this.cz(r), h: STEP * (+(level.heights?.[r]?.[c] ?? 0) || 0),
-      ramp: RAMP[ch], boost: BOOST[ch], solid: ch !== '.' && ch !== '~',
+    // layer 0 stands on the ground; layer 1 is an optional deck of thin slabs that balls can roll under
+    this.layers = [[level.map, level.heights], [level.upper, level.upperHeights]].filter(l => l[0]).map(([map, hs], L) => map.map((row, r) => [...row].map((ch, c) => ({
+      ch, c, r, L, x: this.cx(c), z: this.cz(r), h: STEP * (+(hs?.[r]?.[c] ?? 0) || 0),
+      ramp: RAMP[ch], boost: BOOST[ch], solid: !'.~ '.includes(ch),
       mat: ch === 's' ? 'sand' : ch === 'i' ? 'ice' : BOOST[ch] ? 'boost' : 'grass',
-    })));
+    }))));
+    this.cells = this.layers[0]; this.all = this.layers.flat(2);
     this.statics = []; this.movers = []; this.boxes = []; this.spots = []; this.portals = {};
     this.build(); this.field();
   }
   cx(c) { return (c - (this.cols - 1) / 2) * CELL; }
   cz(r) { return (r - (this.rows - 1) / 2) * CELL; }
-  cell(c, r) { return this.cells[r]?.[c]; }
-  at(x, z) { return this.cell(Math.round(x / CELL + (this.cols - 1) / 2), Math.round(z / CELL + (this.rows - 1) / 2)); }
+  cell(c, r, L = 0) { return this.layers[L]?.[r]?.[c]; }
+  // the tile under a point: with stacked floors, the highest one that is not above the ball
+  at(x, z, y = 1e9) {
+    const c = Math.round(x / CELL + (this.cols - 1) / 2), r = Math.round(z / CELL + (this.rows - 1) / 2), u = this.cell(c, r, 1), a = this.cell(c, r);
+    if (!u?.solid) return a;
+    let h = u.h; if (u.ramp) { const D = DIRS[u.ramp]; h += STEP * (1 + (x - u.x) * D[0] + (z - u.z) * D[1]) / 2; }
+    return y > h - 0.12 ? u : a;
+  }
 
   merge(test, emit) {
     const used = new Set();
-    for (const row of this.cells) for (const a of row) {
+    for (const a of this.all) {
       if (!test(a) || used.has(a)) continue;
       const ok = b => b && test(b) && !used.has(b) && b.h === a.h;
-      let c1 = a.c; while (ok(this.cell(c1 + 1, a.r))) c1++;
+      let c1 = a.c; while (ok(this.cell(c1 + 1, a.r, a.L))) c1++;
       let r1 = a.r;
-      grow: for (;;) { for (let c = a.c; c <= c1; c++) if (!ok(this.cell(c, r1 + 1))) break grow; r1++; }
-      for (let r = a.r; r <= r1; r++) for (let c = a.c; c <= c1; c++) used.add(this.cell(c, r));
+      grow: for (;;) { for (let c = a.c; c <= c1; c++) if (!ok(this.cell(c, r1 + 1, a.L))) break grow; r1++; }
+      for (let r = a.r; r <= r1; r++) for (let c = a.c; c <= c1; c++) used.add(this.cell(c, r, a.L));
       emit(a, this.cx(a.c) - 1, this.cx(c1) + 1, this.cz(a.r) - 1, this.cz(r1) + 1);
     }
   }
   build() {
-    const S = this.statics, L = this.level;
-    this.merge(a => a.solid && !a.ramp, (a, x0, x1, z0, z1) => S.push(upright(rect(x0, x1, z0, z1), BASE, a.h, 'floor', { e: 0.35 })));
-    this.merge(a => a.ch === 'X', (a, x0, x1, z0, z1) => S.push(upright(rect(x0, x1, z0, z1), a.h - 0.05, a.h + 1, 'obs', { block: true })));
-    for (const row of this.cells) for (const a of row) {
+    const S = this.statics, L = this.level, under = a => a.L ? a.h - SLAB : BASE;
+    this.merge(a => a.solid && !a.ramp, (a, x0, x1, z0, z1) => S.push(upright(rect(x0, x1, z0, z1), under(a), a.h, 'floor', { e: 0.35, L: a.L })));
+    this.merge(a => a.ch === 'X', (a, x0, x1, z0, z1) => S.push(upright(rect(x0, x1, z0, z1), a.h - 0.05, a.h + 1, 'obs', { block: true, L: a.L })));
+    for (const a of this.all) {
       if (!a.solid) continue;
       if (a.ramp) {
         const [dx, dz] = DIRS[a.ramp];
-        S.push(prism([a.x - dx, 0, a.z - dz], [dx, 0, dz], Y, [Math.abs(dz), 0, Math.abs(dx)], [[0, BASE], [2, BASE], [2, a.h + STEP], [0, a.h]], -1, 1, 'floor', { e: 0.35 }));
+        S.push(prism([a.x - dx, 0, a.z - dz], [dx, 0, dz], Y, [Math.abs(dz), 0, Math.abs(dx)], a.L ? [[0, a.h - SLAB], [2, a.h + STEP - SLAB], [2, a.h + STEP], [0, a.h]] : [[0, BASE], [2, BASE], [2, a.h + STEP], [0, a.h]], -1, 1, 'floor', { e: 0.35, L: a.L }));
       }
       const { x, z, h } = a, c = { 1: [[-1, -1], [1, -1], [-1, 1]], 2: [[-1, -1], [1, -1], [1, 1]], 3: [[1, -1], [1, 1], [-1, 1]], 4: [[-1, -1], [1, 1], [-1, 1]] }[a.ch];
-      if (c) S.push(upright(c.map(p => [x + p[0], z + p[1]]), h - 0.05, h + WALL, 'wall', { wedge: true }));
-      if (a.ch === 'o') S.push(upright(Array.from({ length: 16 }, (_, i) => [x + 0.55 * Math.cos(i * Math.PI / 8), z + 0.55 * Math.sin(i * Math.PI / 8)]), h - 0.05, h + 0.8, 'obs', { bumper: true, e: 1 }));
+      if (c) S.push(upright(c.map(p => [x + p[0], z + p[1]]), h - 0.05, h + WALL, 'wall', { wedge: true, L: a.L }));
+      if (a.ch === 'o') S.push(upright(Array.from({ length: 16 }, (_, i) => [x + 0.55 * Math.cos(i * Math.PI / 8), z + 0.55 * Math.sin(i * Math.PI / 8)]), h - 0.05, h + 0.8, 'obs', { bumper: true, e: 1, L: a.L }));
       if (a.ch === 'T') this.tee = { x, y: h, z };
       if (a.ch === 'C') this.cup = { x, y: h, z };
       if (a.ch === 'B') this.boxes.push({ x, y: h, z, active: true, blocked: new Set() });
       if (a.ch === '!') this.spots.push({ x, y: h, z });
-      if ('pPqQ'.includes(a.ch)) this.portals[a.ch] = { x, y: h, z, dir: L.portals?.[a.ch] };
+      if ('pPqQkK'.includes(a.ch)) this.portals[a.ch] = { x, y: h, z, cell: a, dir: L.portals?.[a.ch] };
     }
     this.rails();
     for (const [c0, r0, c1, r1, h = 0] of L.fences || []) {
       const x0 = this.cx(c0) - 1, z0 = this.cz(r0) - 1, x1 = this.cx(c1) - 1, z1 = this.cz(r1) - 1, y = h * STEP;
-      S.push(upright(rect(x0 - 0.12, x1 + 0.12, z0 - 0.12, z1 + 0.12), y - 0.05, y + WALL, 'wall', { fence: true }));
+      S.push(upright(rect(x0 - 0.12, x1 + 0.12, z0 - 0.12, z1 + 0.12), y - 0.05, y + WALL, 'wall', { fence: true, L: h >= 2 && L.upper ? 1 : 0 }));
     }
     for (const m of L.movers || []) this.addMover(m);
     this.moveAll();
@@ -121,32 +129,36 @@ export class World {
   rails() {
     // perimeter walls along every floor edge that faces plain void
     const T = 0.3, S = this.statics;
-    const isVoid = (c, r) => { const b = this.cell(c, r); return !b || b.ch === '.'; };
+    const isVoid = (c, r, L) => { const b = this.cell(c, r, L); return !b || b.ch === '.'; };
+    const edgeH = (b, d) => b.h + (b.ramp === d ? STEP : b.ramp && b.ramp !== OPP[d] ? STEP / 2 : 0);
+    // no rail where another floor meets this edge at the same height, or where the deck overhangs on purpose
+    const joined = (a, d) => this.layers.some((_, L) => { if (L === a.L) return false; const b = this.cell(a.c + DIRS[d][0], a.r + DIRS[d][1], L); return b?.solid && Math.abs(edgeH(b, OPP[d]) - edgeH(a, d)) < 0.05; });
     for (const d of ['N', 'S', 'E', 'W']) {
       const [dx, dz] = DIRS[d], ax = dz ? 1 : 0, az = dx ? 1 : 0;
-      const need = a => a && a.solid && isVoid(a.c + dx, a.r + dz);
+      const need = a => a && a.solid && isVoid(a.c + dx, a.r + dz, a.L) && !joined(a, d);
+      const foot = a => a.L ? a.h - SLAB : BASE;
       const flat = a => !a.ramp || a.ramp === d || OPP[a.ramp] === d;
       const top = a => a.h + (a.ramp === d ? STEP : 0);
-      for (const row of this.cells) for (const a of row) {
+      for (const a of this.all) {
         if (!need(a)) continue;
         if (!flat(a)) {
           const up = DIRS[a.ramp], o = [a.x - up[0] + dx, 0, a.z - up[1] + dz];
-          S.push(prism(o, [up[0], 0, up[1]], Y, [dx, 0, dz], [[0, BASE], [2, BASE], [2, a.h + STEP + WALL], [0, a.h + WALL]], 0, T, 'wall'));
+          S.push(prism(o, [up[0], 0, up[1]], Y, [dx, 0, dz], a.L ? [[0, a.h - SLAB], [2, a.h + STEP - SLAB], [2, a.h + STEP + WALL], [0, a.h + WALL]] : [[0, BASE], [2, BASE], [2, a.h + STEP + WALL], [0, a.h + WALL]], 0, T, 'wall', { L: a.L }));
           continue;
         }
         const same = b => need(b) && flat(b) && top(b) === top(a);
-        if (same(this.cell(a.c - ax, a.r - az))) continue;
-        let e = a, n; while (same(n = this.cell(e.c + ax, e.r + az))) e = n;
-        const e0 = isVoid(a.c - ax + dx, a.r - az + dz) && isVoid(a.c - ax, a.r - az) ? T : 0, e1 = isVoid(e.c + ax + dx, e.r + az + dz) && isVoid(e.c + ax, e.r + az) ? T : 0;
+        if (same(this.cell(a.c - ax, a.r - az, a.L))) continue;
+        let e = a, n; while (same(n = this.cell(e.c + ax, e.r + az, a.L))) e = n;
+        const e0 = isVoid(a.c - ax + dx, a.r - az + dz, a.L) && isVoid(a.c - ax, a.r - az, a.L) ? T : 0, e1 = isVoid(e.c + ax + dx, e.r + az + dz, a.L) && isVoid(e.c + ax, e.r + az, a.L) ? T : 0;
         const p = ax ? rect(a.x - 1 - e0, e.x + 1 + e1, a.z + dz + (dz < 0 ? -T : 0), a.z + dz + (dz > 0 ? T : 0))
           : rect(a.x + dx + (dx < 0 ? -T : 0), a.x + dx + (dx > 0 ? T : 0), a.z - 1 - e0, e.z + 1 + e1);
-        S.push(upright(p, BASE, top(a) + WALL, 'wall'));
+        S.push(upright(p, a.L ? top(a) - SLAB : BASE, top(a) + WALL, 'wall', { L: a.L }));
       }
     }
   }
   addMover(m) {
     const cx = this.cx(m.c), cz = this.cz(m.r), y = (m.h || 0) * STEP, M = this.movers, om = 2 * Math.PI / m.period;
-    const base = { mover: m, cx, cz, y };
+    const base = { mover: m, cx, cz, y, L: (m.h || 0) >= 2 && this.level.upper ? 1 : 0 };
     if (m.t === 'slide') M.push(upright(rect(-m.w / 2, m.w / 2, -m.d / 2, m.d / 2), y + 0.02, y + 1, 'obs', { ...base, om }));
     if (m.t === 'spin') for (let i = 0; i < (m.arms || 2); i++)
       M.push(upright(rect(0.0, m.len, -0.17, 0.17), y + 0.04, y + 0.62, 'obs', { ...base, om, a0: i * 2 * Math.PI / (m.arms || 2) }));
@@ -174,47 +186,48 @@ export class World {
   }
 
   // walking distance to the cup, used for the default aim, "who is leading", and the test bot
-  field() {
-    const all = this.cells.flat(), pass = a => a && a.ch !== '.' && a.ch !== 'X' && (a.ch !== '~' || this.level.jump);
+  field(skip = '') {
+    const all = this.all, pass = a => a && a.solid && a.ch !== 'X';
     const edge = (a, d) => a.ch === '~' ? null : a.ramp ? a.h + (a.ramp === d ? STEP : OPP[a.ramp] === d ? 0 : STEP / 2) : a.h;
     const cost = a => a.ch === '~' ? 2.5 : a.ch === 'o' ? 2 : 1;
-    const fenced = (a, d) => (this.level.fences || []).some(([c0, r0, c1, r1]) => c0 === c1
+    const fenced = (a, d) => (this.level.fences || []).some(([c0, r0, c1, r1, h = 0]) => Math.abs(h * STEP - a.h) < 0.4 && (c0 === c1
       ? (d === 'E' && a.c === c0 - 1 || d === 'W' && a.c === c0) && a.r >= r0 && a.r < r1
-      : (d === 'S' && a.r === r0 - 1 || d === 'N' && a.r === r0) && a.c >= c0 && a.c < c1);
+      : (d === 'S' && a.r === r0 - 1 || d === 'N' && a.r === r0) && a.c >= c0 && a.c < c1));
     const can = (a, d) => {
-      const b = this.cell(a.c + DIRS[d][0], a.r + DIRS[d][1]); if (!pass(b) || fenced(a, d)) return null;
-      const ea = edge(a, d), eb = edge(b, OPP[d]);
-      return ea === null || eb === null || ea >= eb - 0.05 ? b : null;
-    };
-    for (const a of all) { a.f = a.ch === 'C' ? 0 : 1e6; a.next = null; }
-    for (let ch = true, n = 0; ch && n < 400; n++) {
-      ch = false;
-      for (const a of all) {
-        if (!pass(a)) continue;
-        const go = (b, k) => { if (b && b.f + k < a.f - 1e-6) { a.f = b.f + k; a.next = b; ch = true; } };
-        const nb = {}; for (const d of 'NSEW') { nb[d] = can(a, d); if (nb[d]) go(nb[d], cost(nb[d])); }
-        if (!a.ramp && a.ch !== '~') for (const [p, q] of ['NE', 'NW', 'SE', 'SW']) {
-          const b = nb[p] && nb[q] && this.cell(nb[q].c, nb[p].r);
-          if (pass(b) && !b.ramp && b.ch !== '~' && nb[p].h === a.h && nb[q].h === a.h && b.h === a.h && nb[p].solid && nb[q].solid && can(nb[p], q) && can(nb[q], p)) go(b, 1.42);
-        }
-        for (const [i, o] of ['pP', 'qQ']) if (a.ch === i && this.portals[o]) go(this.at(this.portals[o].x, this.portals[o].z), 0.5);
+      if (fenced(a, d)) return null;
+      const c = a.c + DIRS[d][0], r = a.r + DIRS[d][1], ea = edge(a, d);
+      for (let L = this.layers.length - 1; L >= 0; L--) {
+        const b = this.cell(c, r, L); if (!b?.solid) continue;
+        const eb = edge(b, OPP[d]);
+        if (ea !== null && eb !== null && ea < eb - 0.05) { if (L && b.h - a.h > 1) continue; return null; }
+        const own = this.cell(c, r, a.L); if (b.L !== a.L && (!own || own.ch === '.') && Math.abs(ea - eb) > 0.05) return null; // a rail is in the way
+        return pass(b) ? b : null;
       }
+      return null;
+    };
+    for (const a of all) {
+      a.f = a.ch === 'C' ? 0 : 1e6; a.next = null; a.nb = []; if (!pass(a)) continue;
+      const nb = {}; for (const d of 'NSEW') { nb[d] = can(a, d); if (nb[d]) a.nb.push([nb[d], cost(nb[d])]); }
+      if (!a.ramp && a.ch !== '~') for (const [p, q] of ['NE', 'NW', 'SE', 'SW']) {
+        const flat = b => b && b.solid && !b.ramp && b.L === a.L && b.h === a.h && pass(b);
+        if (!flat(nb[p]) || !flat(nb[q])) continue; const b = can(nb[p], q);
+        if (flat(b) && can(nb[q], p) === b) a.nb.push([b, 1.42]);
+      }
+      // a ramp that points at a gap: the landing is the first floor in line that is not higher than the lip
+      if (a.ramp) { const [dx, dz] = DIRS[a.ramp], lip = a.h + STEP; if (this.cell(a.c + dx, a.r + dz, a.L)?.ch === '~') for (let i = 2; i < 6; i++) { const b = this.layers.map((_, L) => this.cell(a.c + dx * i, a.r + dz * i, L)).reverse().find(b => b?.solid && b.h <= lip + 0.05); if (b && pass(b)) { a.nb.push([b, 1 + i * 0.6, true]); break; } } }
+      const o = { p: 'P', q: 'Q', k: 'K' }[a.ch]; if (o && this.portals[o] && !skip.includes(a.ch)) a.nb.push([this.portals[o].cell, 0.5, true]);
     }
+    for (let ch = true, n = 0; ch && n < 600; n++) { ch = false; for (const a of all) for (const [b, k] of a.nb) if (b.f + k < a.f - 1e-6) { a.f = b.f + k; a.next = b; ch = true; } }
   }
-  progress(x, z) {
-    const a = this.at(x, z); if (!a) return 1e6;
-    let best = 1e6;
-    for (let r = a.r - 1; r <= a.r + 1; r++) for (let c = a.c - 1; c <= a.c + 1; c++) {
-      const b = this.cell(c, r); if (!b || b.f >= 1e6 || b.f > a.f + 0.01 || (b.h > a.h + 0.05 && !b.ramp)) continue;
-      const d = Math.hypot(b.x - x, b.z - z) / CELL; if (b !== a && d > 1.45) continue;
-      if (b !== a && a.next !== b && b.f < a.f - 1.5) continue;
-      best = Math.min(best, b.f + d);
-    }
+  progress(x, z, y) {
+    const a = this.at(x, z, y); if (!a || a.f >= 1e6) return 1e6;
+    let best = a.f + Math.hypot(a.x - x, a.z - z) / CELL;
+    for (const [b, , warp] of a.nb) { if (warp || b.f > a.f) continue; const d = Math.hypot(b.x - x, b.z - z) / CELL; if (d < 1.45) best = Math.min(best, b.f + d); }
     return best;
   }
-  suggestYaw(x, z) {
-    let a = this.at(x, z), n = a;
-    for (let i = 0; i < 3 && n?.next; i++) { const d0 = [n.next.c - n.c, n.next.r - n.r]; n = n.next; if (n.next && (n.next.c - n.c !== d0[0] || n.next.r - n.r !== d0[1])) break; }
+  suggestYaw(x, z, y) {
+    let a = this.at(x, z, y), n = a;
+    for (let i = 0; i < 3 && n?.next && !(n.ch in { p: 1, q: 1, k: 1 }); i++) { const d0 = [n.next.c - n.c, n.next.r - n.r]; n = n.next; if (n.next && (n.next.c - n.c !== d0[0] || n.next.r - n.r !== d0[1])) break; }
     if (!n || n === a) return this.cup ? Math.atan2(this.cup.x - x, -(this.cup.z - z)) : 0;
     return Math.atan2(n.x - x, -(n.z - z));
   }
@@ -224,7 +237,7 @@ export class World {
     this.balls.push(b); return b;
   }
   free(x, y, z, r, self) {
-    const a = this.at(x, z); if (!a || !a.solid) return false;
+    const a = this.at(x, z, y + r); if (!a || !a.solid) return false;
     for (const c of this.statics) if (c.kind !== 'floor') { closest(c, x, y + r, z); if (hit.d < r + 0.02) return false; }
     for (const b of this.balls) if (b !== self && b.inPlay && !b.holed && Math.hypot(b.p[0] - x, b.p[2] - z) < b.r + r + 0.03) return false;
     return Math.abs(x - a.x) < 1 - r * 0.4 && Math.abs(z - a.z) < 1 - r * 0.4;
@@ -233,7 +246,7 @@ export class World {
     let done = false;
     for (let ring = 0; ring < 7 && !done; ring++) for (let k = 0; k < (ring ? 8 : 1) && !done; k++) {
       const a = k * Math.PI / 4 + Math.PI / 2, px = x + Math.cos(a) * ring * 0.25, pz = z + Math.sin(a) * ring * 0.25;
-      const cy = this.at(px, pz); if (ring && (!cy || Math.abs(cy.h - y) > 0.05)) continue;
+      const cy = this.at(px, pz, y + b.r); if (ring && (!cy || Math.abs(cy.h - y) > 0.05)) continue;
       if (this.free(px, y, pz, b.r, b)) { b.p = [px, y + b.r, pz]; done = true; }
     }
     if (!done) b.p = [x, y + b.r + 0.5, z];
@@ -281,7 +294,7 @@ export class World {
       }
       if (ny > 0.5) { b.ground = true; if (!gn || ny < gn[1]) gn = [nx, ny, nz]; }
     }
-    const cell = this.at(p[0], p[2]);
+    const cell = this.at(p[0], p[2], p[1] - r + 0.05);
     if (b.ground) {
       const m = cell?.mat || 'grass', slick = b.fx.ice, sp = Math.hypot(v[0], v[1], v[2]);
       const mu = slick ? 0.35 : FRICTION[m], dr = slick ? 0.04 : DRAG[m];
@@ -289,18 +302,18 @@ export class World {
       if (cell?.boost) { const D = DIRS[cell.boost], along = v[0] * D[0] + v[2] * D[1]; if (along < 15) { v[0] += D[0] * 45 * dt; v[2] += D[1] * 45 * dt; } if (!b.boosting) { b.boosting = true; this.events.push({ t: 'boost', x: p[0], y: p[1], z: p[2] }); } } else b.boosting = false;
       if (sp > 1e-6) { const k = Math.max(0, 1 - (mu * dt + dr * sp * dt) / sp); v[0] *= k; v[1] *= k; v[2] *= k; }
       if (sp < 0.14 && slope < mu + 0.4 && !cell?.boost && !moverTouch) { b.still += dt; if (b.still > 0.18) { b.asleep = true; v[0] = v[1] = v[2] = 0; } } else b.still = 0;
-      if (b.portalCd <= 0 && cell) for (const [i, o] of ['pP', 'qQ']) if (cell.ch === i && this.portals[o]) {
+      if (b.portalCd <= 0 && cell) for (const [i, o] of ['pP', 'qQ', 'kK']) if (cell.ch === i && this.portals[o]) {
         const q = this.portals[i], w = this.portals[o];
         if (Math.hypot(p[0] - q.x, p[2] - q.z) < 0.7) {
-          const D = DIRS[w.dir || 'N'], s = Math.max(5, Math.min(12, sp * 0.9));
-          this.events.push({ t: 'portal', x: q.x, y: q.y, z: q.z }, { t: 'portal', x: w.x, y: w.y, z: w.z });
+          const D = DIRS[w.dir || 'N'], s = Math.max(2.2, Math.min(12, sp * 0.9));
+          this.events.push({ t: 'portal', id: b.id, k: i, x: q.x, y: q.y, z: q.z }, { t: 'portal', x: w.x, y: w.y, z: w.z });
           p[0] = w.x; p[1] = w.y + r; p[2] = w.z; v[0] = D[0] * s; v[1] = 0; v[2] = D[1] * s; b.portalCd = 0.4; b.asleep = false;
         }
       }
       this.cupPull(b, dt);
     } else b.still = 0;
     for (const x of this.boxes) {
-      const near = Math.hypot(p[0] - x.x, p[2] - x.z) < r + 0.5 && Math.abs(p[1] - x.y) < 1.2;
+      const near = Math.hypot(p[0] - x.x, p[2] - x.z) < r + 0.5 && p[1] - x.y > -0.3 && p[1] - x.y < 1.1;
       if (!near) x.blocked.delete(b.id); else if (x.active && !x.blocked.has(b.id)) this.events.push({ t: 'box', box: x, id: b.id });
     }
     if (p[1] < KILL_Y) { this.events.push({ t: 'oob', id: b.id, x: p[0], z: p[2] }); b.asleep = true; b.v = [0, 0, 0]; b.inPlay = false; }
@@ -317,7 +330,7 @@ export class World {
     }
   }
   tornado(b, T) {
-    if (b.id === T.owner || b.flung || Math.hypot(b.p[0] - T.x, b.p[2] - T.z) > 1.05 + b.r || Math.abs(b.p[1] - T.y) > 2.5) return;
+    if (b.id === T.owner || b.flung || Math.hypot(b.p[0] - T.x, b.p[2] - T.z) > 1.05 + b.r || b.p[1] < T.y - 0.4 || b.p[1] > T.y + 2.5) return;
     b.flung = true;
     if (T.shielded?.(b.id)) return;
     const a = this.rand() * 6.283, s = 4 + this.rand() * 5;

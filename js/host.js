@@ -1,5 +1,5 @@
 import { Game, COLORS, LIMIT } from './game.js';
-import { Renderer } from './render.js';
+import { Renderer, loadKit } from './render.js';
 import { World } from './physics.js';
 import { LEVELS, SETS } from './levels.js';
 import { POWERS, icon } from './powers.js';
@@ -9,9 +9,9 @@ import qrcode from '../vendor/qrcode.mjs';
 
 const $ = s => document.querySelector(s), show = (s, v) => { $(s).hidden = !v; };
 let code = sessionStorage.getItem('putt-code') || makeCode(), course = 0, over = false, dirty = true, lastSent = '', room;
-await Promise.all([document.fonts.load('20px "Lilita One"'), document.fonts.load('20px Rubik')]).catch(() => {});
+await Promise.all([loadKit(), document.fonts.load('20px "Lilita One"'), document.fonts.load('20px Rubik')]);
 const G = new Game(event), R = new Renderer($('#c'));
-const demo = () => R.load(new World(LEVELS[[3, 9, 17, 0][course === 'all' ? 3 : course]]));
+const demo = () => R.load(new World(LEVELS[[3, 9, 17, 18, 21][course === 'all' ? 4 : course]]));
 demo();
 
 function event(t, p, k, x) {
@@ -25,7 +25,7 @@ function event(t, p, k, x) {
   if (t === 'blocked') { toast('shield', `${p.name}'s shield blocked it`, ''); room.send(p.id, { t: 'note', m: 'Your shield blocked a hit' }); }
   if (t === 'refuse') room.send(p.id, { t: 'note', m: k });
   if (t === 'boom') { sfx.boom(); R.boom(p.x, p.y + 0.3, p.z); }
-  if (t === 'oob') { sfx.oob(); R.spark(x.x, -0.6, x.z, ['#bfe8ff', '#e0a35c', '#ffb02e'][G.level.set], 26, 5, 0.12); toast(null, `${p.name} is out`, k ? 'Plus one stroke, back to the last spot' : 'Back to the last spot, no penalty', 2200); }
+  if (t === 'oob') { sfx.oob(); R.spark(x.x, -0.6, x.z, R.th.oob, 26, 5, 0.12); toast(null, `${p.name} is out`, k ? 'Plus one stroke, back to the last spot' : 'Back to the last spot, no penalty', 2200); }
   if (t === 'done' && k === 'cup') { const c = G.world.cup, d = p.strokes - G.level.par; sfx.cup(); R.confetti(c.x, c.y, c.z, p.color); toast(null, p.strokes === 1 ? 'Hole in one!' : ['Eagle', 'Birdie', 'Par', 'Bogey', 'Double bogey'][Math.max(-2, d) + 2] || `${d} over par`, `${p.name}, ${p.strokes} ${p.strokes === 1 ? 'stroke' : 'strokes'}`, 2600); }
   if (t === 'done' && k !== 'cup') toast(null, `${p.name} picks up`, k === 'time' ? 'Out of time on this hole' : `${LIMIT} strokes is the limit`, 2600);
   if (t === 'fx') {
@@ -53,7 +53,7 @@ function setCourse(c) { if (G.phase !== 'lobby' || !(c === 'all' || SETS[c])) re
 
 function lobby() {
   $('#who').innerHTML = G.players.map(p => `<span class="chip">${dot(p.color)}${p.name}</span>`).join('');
-  const L = [...SETS.map((s, i) => [i, s.name, s.level + ', 6 holes', s.blurb]), ['all', 'Grand Tour', 'All 18 holes', 'Easy to hard, start to finish']];
+  const L = [...SETS.map((s, i) => [i, s.name, s.level + ', 6 holes', s.blurb]), ['all', 'Grand Tour', `All ${LEVELS.length} holes`, 'Easy to hard, start to finish']];
   $('#sets').innerHTML = L.map(([i, n, l, b]) => `<button class="panel set" data-c="${i}" aria-pressed="${i === course}"><h3>${n}</h3><span>${l}</span><p>${b}</p></button>`).join('');
   for (const b of $('#sets').children) b.onclick = () => setCourse(b.dataset.c === 'all' ? 'all' : +b.dataset.c);
   const k = G.active.length; $('#go').disabled = !k; $('#go').textContent = k ? `Start with ${k} ${k === 1 ? 'player' : 'players'}` : 'Waiting for players';
@@ -108,5 +108,5 @@ export function step(dt) {
   if (tick > 0.5) { tick = 0; broadcast(false); }
   if (G.cur && !$('#hud').hidden) { $('#bar').firstChild.style.transform = `scaleX(${G.phase === 'aim' ? G.aimPull : 0})`; const s = `Stroke ${G.cur.strokes + (G.phase === 'aim' ? 1 : 0)} of ${LIMIT}, ${fmt(Math.max(0, G.cur.clock))} left`; if (s !== shown.s) $('#turn').children[1].textContent = shown.s = s; }
 }
-function loop(n) { if (!window.__stop) step(Math.min(0.1, (n - last) / 1000)); last = n; requestAnimationFrame(loop); }
+function loop(n) { if (!window.__stop && !document.hidden) R.pace(n - last); if (!window.__stop) step(Math.min(0.1, (n - last) / 1000)); last = n; requestAnimationFrame(loop); }
 requestAnimationFrame(loop); window.__putt = { G, R, step, get code() { return code; } };

@@ -17,8 +17,17 @@ Party mini golf. The 3D course runs on a TV or laptop, and up to 8 people putt f
 | Meadow | Easy | First Bounce, Dogleg, Over the Hill, Old Windmill, Duck Pond, Bumper Garden |
 | Desert Canyon | Medium | Canyon Leap, Sandbar, Twin Mills, The Mesa, Portal Ruins, Scorpion Tail |
 | Volcano | Hard | Lava Walk, Crusher Alley, Double Jump, The Spiral, Obsidian Maze, Caldera |
+| Orbital Works | Expert | The Overpass, Drop Shaft, Launch Bay, Grand Junction, Tightrope, Event Horizon |
 
-Holes are ASCII maps in `js/levels.js`. Power-ups are listed in `js/powers.js`, with their effects in `js/game.js`.
+Holes are ASCII maps in `js/levels.js`, with an optional second map for a stacked floor. Portals are fixed: a ring with teeth pointing in is an entrance, and the ring of the same colour with fins pointing out is its exit. Power-ups are listed in `js/powers.js`, with their effects in `js/game.js`.
+
+## Models and lighting
+
+The key pieces are hard-surface models made in Blender by `models/build.py` (boolean cuts, chamfers, weighted normals, baked ambient occlusion), exported to `models/kit.glb`. Rebuild with `pip install bpy && python3 models/build.py`, for example after adding a crusher or spinner in a new size. The game uses physically based materials, HDR lights and ACES filmic tone mapping.
+
+## Tests
+
+`node test/match.mjs` simulates full tournaments, `node test/bot.mjs` plays every hole, and `node test/portals.mjs` checks the maps and shows what each portal does to the route.
 
 ## How it works
 

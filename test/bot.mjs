@@ -19,12 +19,12 @@ for (const i of only) {
   for (let run = 0; run < RUNS; run++) {
     const b = w.balls[0]; w.place(b, w.tee.x, w.tee.y, w.tee.z); let p = b.p.slice(), t = Math.random() * 20, s = 0;
     while (s < 15) {
-      const base = w.suggestYaw(p[0], p[2]), now = w.progress(p[0], p[2]); let best = null;
+      const base = w.suggestYaw(p[0], p[2], p[1]), now = w.progress(p[0], p[2], p[1]); let best = null;
       const near = now < 2.5;
       for (let k = 0; k < N; k++) {
         const yaw = k % 3 ? base + g() * (k % 3 === 1 ? 0.15 : 0.7) : Math.random() * 6.283, pw = near ? Math.random() * 0.6 + 0.05 : Math.random();
         const r = shot(w, p, t, yaw, pw); shots++; if (r.stuck) stuck++; if (r.bad) bad++;
-        const sc = r.holed ? -1 : r.oob ? now + 1.5 : w.progress(r.p[0], r.p[2]);
+        const sc = r.holed ? -1 : r.oob ? now + 1.5 : w.progress(r.p[0], r.p[2], r.p[1]);
         if (!best || sc < best.sc) best = { sc, yaw, pw }; if (r.holed && k > N * .6) break;
       }
       // human error: ~2.5 degrees, 6% power
@@ -33,5 +33,5 @@ for (const i of only) {
     }
     res.push(s);
   }
-  console.log(String(i + 1).padStart(2), L.name.padEnd(16), 'par', L.par, 'avg', (res.reduce((a, b) => a + b) / RUNS).toFixed(1), res.join(','), 'field', w.cell(...Object.values((({ c, r }) => ({ c, r }))(w.at(w.tee.x, w.tee.z)))).f.toFixed(1), 'oob', oobs, 'stuck', stuck + '/' + shots, bad ? 'NAN!' : '');
+  console.log(String(i + 1).padStart(2), L.name.padEnd(16), 'par', L.par, 'avg', (res.reduce((a, b) => a + b) / RUNS).toFixed(1), res.join(','), 'field', w.at(w.tee.x, w.tee.z, w.tee.y + R0).f.toFixed(1), 'oob', oobs, 'stuck', stuck + '/' + shots, bad ? 'NAN!' : '');
 }

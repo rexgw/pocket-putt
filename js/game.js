@@ -69,7 +69,7 @@ export class Game {
     }
     const p = this.cur, b = p.ball;
     if (!b.inPlay) w.place(b, w.tee.x, w.tee.y, w.tee.z);
-    this.yaw = w.suggestYaw(b.p[0], b.p[2]); this.pull = 0; this.phase = 'aim'; this.time = 0; p.away = 0;
+    this.yaw = w.suggestYaw(b.p[0], b.p[2], b.p[1]); this.pull = 0; this.phase = 'aim'; this.time = 0; p.away = 0;
     this.on('turn', p);
   }
   aim(id, d) { if (this.phase === 'aim' && this.cur?.id === id && Number.isFinite(d)) this.yaw += Math.max(-1, Math.min(1, d)); }
@@ -101,6 +101,7 @@ export class Game {
   use(id, slot) {
     const p = this.player(id), k = p?.held[slot], w = this.world; if (!k || !['aim', 'roll'].includes(this.phase)) return false;
     const others = this.players.filter(q => q !== p && !q.done), no = m => { this.on('refuse', p, m); return false; };
+    const prog = q => w.progress(q.ball.p[0], q.ball.p[2], q.ball.p[1]);
     const onCourse = others.filter(q => q.ball.inPlay && !q.ball.holed);
     if ((k === 'ghost' || k === 'magnet') && p.done) return no('You already finished this hole');
     if ((k === 'swap' || k === 'bomb') && !this.canShoot) return no('Wait for the balls to stop');
@@ -125,11 +126,11 @@ export class Game {
         const q = pick(open), a = p.ball, b = q.ball, pa = a.p, pb = b.p; hit.push(q);
         a.p = [pb[0], pb[1] - b.r + a.r, pb[2]]; b.p = [pa[0], pa[1] - a.r + b.r, pa[2]];
         for (const c of [a, b]) { c.asleep = false; c.still = 0; c.safe = [c.p[0], c.p[1] - c.r, c.p[2]]; }
-        this.yaw = this.cur ? w.suggestYaw(this.cur.ball.p[0], this.cur.ball.p[2]) : this.yaw;
+        this.yaw = this.cur ? w.suggestYaw(this.cur.ball.p[0], this.cur.ball.p[2], this.cur.ball.p[1]) : this.yaw;
       }
     }
     if (k === 'bomb') {
-      const q = onCourse.sort((a, b) => w.progress(a.ball.p[0], a.ball.p[2]) - w.progress(b.ball.p[0], b.ball.p[2]))[0]; hit.push(q);
+      const q = onCourse.sort((a, b) => prog(a) - prog(b))[0]; hit.push(q);
       const a = Math.random() * 6.283, B = q.ball; this.bombs.push({ x: B.p[0] + Math.cos(a) * 0.55, y: B.p[1] - B.r, z: B.p[2] + Math.sin(a) * 0.55, fuse: 3, owner: id });
     }
     p.held.splice(slot, 1); this.on('use', p, k, hit); return true;

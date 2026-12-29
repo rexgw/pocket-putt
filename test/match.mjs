@@ -15,7 +15,7 @@ for (let m = 0; m < 6; m++) {
     if (n > 3 && Math.random() < 0.0005) { const p = G.players[1]; p.connected ? G.leave(p.id) : G.join(p.id, p.name); }
     for (const p of G.players) if (p.ball.p.some(Number.isNaN)) throw Error('NaN');
   }
-  for (const p of G.players) if (p.scores.length !== 18 || p.scores.some(s => !(s >= 1 && s <= 12))) throw Error('bad score ' + p.scores);
+  for (const p of G.players) if (p.scores.length !== G.holes.length || p.scores.some(s => !(s >= 1 && s <= 12))) throw Error('bad score ' + p.scores);
   console.log(n, 'players', (sim / 60).toFixed(0) + ' min', 'longest gap', maxTurn.toFixed(0) + 's', G.ranking().map(p => p.name + ':' + G.total(p)).join(' '));
 }
 console.log(used, count);
