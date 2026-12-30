@@ -22,6 +22,12 @@ Party mini golf. The 3D course runs on a TV or laptop, and up to 12 people putt 
 
 Values are in `POINTS` in `js/game.js`. Rivals can't see which power-ups you hold. Characters are drawn in `js/animals.js`.
 
+## Connection
+
+Phones keep two routes open: a direct WebRTC link, and an encrypted relay through public MQTT servers (HiveMQ, then EMQX). The game uses the direct link while it answers and switches without dropping anyone. Shots and other button presses are resent until the TV confirms them. The code is in `js/net.js` and `js/mqtt.js`.
+
+To test a network, open the game on one screen and `test/net.html?n=12&secs=60#CODE` on another.
+
 ## Courses
 
 | Set | Difficulty | Holes |
