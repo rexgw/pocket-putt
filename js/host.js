@@ -97,8 +97,8 @@ function stateFor(p) {
     hole: G.level ? { n: G.hi + 1, of: G.holes.length, name: G.level.name, par: G.level.par } : null, lead: G.leader()?.id === p.id, course, over,
     list: (G.phase === 'lobby' ? G.players : G.ranking()).map(q => ({ n: q.name, c: q.color, an: q.animal, s: q.strokes, t: G.total(q), d: q.done, a: !q.connected, me: q === p })) };
 }
-const sent = new Map(), lastReact = new Map();
-function broadcast(force) { for (const p of G.active) { const m = stateFor(p), s = JSON.stringify(m); if (force || sent.get(p.id) !== s) { sent.set(p.id, s); room.send(p.id, m); } } }
+const sent = new Map(), when = new Map(), lastReact = new Map();
+function broadcast(force) { for (const p of G.active) { const m = stateFor(p), s = JSON.stringify(m); const now = performance.now(); if (force || sent.get(p.id) !== s || now - (when.get(p.id) || 0) > 4000) { sent.set(p.id, s); when.set(p.id, now); room.send(p.id, m); } } }
 
 function setCode(c) {
   code = c; sessionStorage.setItem('putt-code', c); $('#code').textContent = c; $('#join').innerHTML = `<span class="pen">join with</span><b>${c}</b>`;
@@ -108,9 +108,10 @@ function setCode(c) {
 }
 setCode(code);
 room = hostRoom(code, {
-  onReady: setCode, onStatus: s => { show('#net', s !== 'ok'); $('#net').textContent = 'Can\'t reach the join service. Check the internet connection, retrying now.'; },
+  onReady: setCode, onStatus: s => { show('#net', s === 'offline'); $('#net').textContent = 'Can\'t reach the join service. Check the internet connection, retrying now.'; },
   onLeave: id => G.leave(id),
   onMessage(id, m) {
+    if (m.t === 'again') { sent.delete(id); dirty = true; return; } // a second route opened: send the latest state again
     if (m.t === 'join') { const p = G.join(id, m.name); if (!p) { room.send(id, { t: 'full' }); return room.drop(id); } sent.delete(id); if (G.phase === 'lobby') sfx.pickup(); return; }
     const p = G.player(id); if (!p) return; const lead = G.leader() === p;
     if (m.t === 'aim') G.aim(id, m.d); if (m.t === 'pull') G.setPull(id, m.v, m.a);
@@ -140,4 +141,4 @@ export function step(dt) {
   }
 }
 function loop(n) { if (!window.__stop && !document.hidden) R.pace(n - last); if (!window.__stop) step(Math.min(0.1, (n - last) / 1000)); last = n; requestAnimationFrame(loop); }
-requestAnimationFrame(loop); window.__putt = { G, R, step, react, get code() { return code; } };
+requestAnimationFrame(loop); window.__putt = { room, G, R, step, react, get code() { return code; } };

@@ -5,17 +5,17 @@ import { joinRoom, cleanCode } from './net.js';
 const $ = s => document.querySelector(s), store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 // a tab keeps its identity through reloads and dropped connections
 let id; try { id = sessionStorage.getItem('putt-id'); } catch {} id ||= store.get('putt-id-' + cleanCode(location.hash)) || crypto.getRandomValues(new Uint32Array(2)).join('');
-let net, S = null, tries = 0, noteT;
+let net, S = null, noteT, beat = 0;
 $('#ic').value = cleanCode(location.hash); $('#in').value = store.get('putt-name') || ''; ($('#ic').value ? $('#in') : $('#ic')).focus?.();
 $('#f').onsubmit = e => {
   e.preventDefault(); const code = cleanCode($('#ic').value), name = $('#in').value.trim();
   if (code.length < 4) return void ($('#msg').textContent = 'The room code is the 4 letters on the TV.');
   if (!name) return void ($('#msg').textContent = 'Add a name so people know whose ball it is.');
-  store.set('putt-name', name); try { sessionStorage.setItem('putt-id', id); } catch {} store.set('putt-id-' + code, id); document.activeElement?.blur?.(); $('#msg').textContent = 'Connecting…'; $('#jb').disabled = true; tries = 0; net?.stop();
+  store.set('putt-name', name); try { sessionStorage.setItem('putt-id', id); } catch {} store.set('putt-id-' + code, id); document.activeElement?.blur?.(); $('#msg').textContent = 'Connecting…'; $('#jb').disabled = true; net?.stop();
   net = joinRoom(code, { id, name }, {
     onMessage, onStatus(s) {
-      if (s === 'ok') { tries = 0; hideNote('conn'); return; }
-      if (!S) { tries++; $('#msg').textContent = s === 'noroom' ? `No game found for ${code}. Check the letters on the TV.` : tries > 2 ? 'Still trying. Joining the same Wi-Fi as the TV usually fixes this.' : 'Connecting…'; if (s === 'noroom') { net.stop(); $('#jb').disabled = false; } }
+      if (s === 'ok') { hideNote('conn'); return; }
+      if (!S) { $('#msg').textContent = s === 'noroom' ? `No game found for ${code}. Check the letters on the TV.` : 'Still trying. Check that the game is open on the TV and this phone is online.'; if (s === 'noroom') { net.stop(); $('#jb').disabled = false; } }
       else note(null, 'Reconnecting', 'Your spot is saved.', 0, 'conn');
     } });
   try { navigator.wakeLock?.request('screen').catch(() => {}); } catch {}
@@ -83,5 +83,6 @@ pad.onpointercancel = () => reset(); addEventListener('resize', paint);
 const hold = (el, down, up) => { el.onpointerdown = e => { e.preventDefault(); down(); }; el.onpointerup = el.onpointercancel = el.onpointerleave = up; };
 hold($('#see'), () => net.send({ t: 'view', on: true }), () => net?.send({ t: 'view', on: false }));
 hold($('#tl'), () => { turn = -1; }, () => { turn = 0; }); hold($('#tr'), () => { turn = 1; }, () => { turn = 0; });
-setInterval(() => { if (!net || !S?.turn) return; if (turn && !pull.v) net.send({ t: 'aim', d: turn * 0.055 }); const k = pull.v ? pull.v.toFixed(3) + pull.a.toFixed(3) : '0'; if (k !== sent) { sent = k; net.send({ t: 'pull', v: pull.v, a: pull.a }); } }, 33);
+window.__net = () => net?.info(); setInterval(() => { if (!net || !S?.turn || net.relayed && ++beat % 3) return; // gentler on the relay
+  if (turn && !pull.v) net.send({ t: 'aim', d: turn * (net.relayed ? 0.165 : 0.055) }); const k = pull.v ? pull.v.toFixed(3) + pull.a.toFixed(3) : '0'; if (k !== sent) { sent = k; net.send({ t: 'pull', v: pull.v, a: pull.a }); } }, 33);
 document.addEventListener('contextmenu', e => e.preventDefault()); document.addEventListener('gesturestart', e => e.preventDefault());
