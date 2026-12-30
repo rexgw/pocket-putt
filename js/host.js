@@ -94,11 +94,12 @@ function hud() {
 }
 function stateFor(p) {
   const c = G.cur; return { t: 'state', phase: G.phase, me: { name: p.name, color: p.color, animal: p.animal, strokes: p.strokes, pts: G.total(p), held: p.held, clock: Math.ceil(p.clock), done: p.done, fx: Object.keys(p.pending), shield: p.shield }, turn: c?.id === p.id, can: G.canShoot, cur: c ? { name: c.name, color: c.color, animal: c.animal } : null,
-    hole: G.level ? { n: G.hi + 1, of: G.holes.length, name: G.level.name, par: G.level.par } : null, lead: G.leader()?.id === p.id, course, over, at: (G.phase === 'lobby' ? G.players : G.ranking()).indexOf(p),
+    hole: G.level ? { n: G.hi + 1, of: G.holes.length, name: G.level.name, par: G.level.par } : null, lead: G.leader()?.id === p.id, course, over, idx: (G.phase === 'lobby' ? G.players : G.ranking()).indexOf(p),
     list: (G.phase === 'lobby' ? G.players : G.ranking()).map(q => ({ n: q.name, c: q.color, an: q.animal, s: q.strokes, t: G.total(q), d: q.done, a: !q.connected })) };
 }
 const sent = new Map(), when = new Map(), lastReact = new Map();
-function broadcast(force) { for (const p of G.active) { const m = stateFor(p), s = JSON.stringify(m); const now = performance.now(); if (force || sent.get(p.id) !== s || now - (when.get(p.id) || 0) > 4000) { sent.set(p.id, s); when.set(p.id, now); room.send(p.id, m); } } }
+let asleep = false;
+function broadcast(force) { for (const p of G.active) { const m = { ...stateFor(p), asleep }, s = JSON.stringify(m); const now = performance.now(); if (force || sent.get(p.id) !== s || now - (when.get(p.id) || 0) > 4000) { sent.set(p.id, s); when.set(p.id, now); room.send(p.id, m); } } }
 
 function setCode(c) {
   code = c; sessionStorage.setItem('putt-code', c); $('#code').textContent = c; $('#join').innerHTML = `<span class="pen">join with</span><b>${c}</b>`;
@@ -141,4 +142,7 @@ export function step(dt) {
   }
 }
 function loop(n) { if (!window.__stop && !document.hidden) R.pace(n - last); if (!window.__stop) step(Math.min(0.1, (n - last) / 1000)); last = n; requestAnimationFrame(loop); }
-requestAnimationFrame(loop); window.__putt = { room, G, R, step, react, get code() { return code; } };
+requestAnimationFrame(loop);
+// a hidden tab stops drawing, which pauses the game: keep the phones informed
+setInterval(() => { const z = performance.now() - last > 1500; if (z !== asleep || z) { asleep = z; broadcast(false); } }, 1000);
+window.__putt = { room, G, R, step, react, get code() { return code; } };

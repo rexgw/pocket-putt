@@ -49,7 +49,7 @@ export function hostRoom(code, { onReady, onMessage, onLeave, onStatus }) {
     f.seen = Date.now(); f.out.set(route, out); if (m.u || !f.via || !f.out.has(f.via)) f.via = route;
     if (m.t === 'ping') return void out({ t: 'pong', h: me, at: m.at });
     if (m.t === 'join') { out({ t: 'pong', h: me }); if (f.in) { onMessage(id, { t: 'again' }); return; } f.in = true; return onMessage(id, m); }
-    if (m.x) { if (f.did.includes(m.q)) return; f.did.push(m.q); if (f.did.length > 60) f.did.shift(); } else if (m.q < f.max) return; // sent on both routes, or overtaken
+    if (m.x) { out({ t: 'ack', h: me, k: m.q }); if (f.did.includes(m.q)) return; f.did.push(m.q); if (f.did.length > 60) f.did.shift(); } else if (m.q < f.max) return; // sent on both routes, or overtaken
     f.max = Math.max(f.max, m.q); onMessage(id, m);
   }
   async function relay(c) {
@@ -87,10 +87,12 @@ export function hostRoom(code, { onReady, onMessage, onLeave, onStatus }) {
 }
 
 // ---- phone side
-const SURE = new Set(['shoot', 'use', 'choose', 'start', 'course', 'next', 'react']); // sent on every open route, handled once
+const SURE = new Set(['shoot', 'use', 'choose', 'start', 'course', 'next', 'react']); // sent on every open route until the TV confirms, handled once
 export function joinRoom(code, hello, { onMessage, onStatus }) {
   const cfg = setup(), ses = rnd(), id = String(hello.id).replace(/\W/g, '').slice(0, 24), routes = new Map(); // route -> { send, heard, rtt }
   let alive = true, q = 0, best = null, tv = null, last = 0, state = '', born = Date.now(), nobody = false, peer, relays = [], again, fails = 0;
+  const sure = new Map(), spread = p => { for (const [k, r] of routes) r.send({ ...p, u: k === best ? 1 : 0 }); };
+  const resend = setInterval(() => { for (const [k, w] of sure) if (w.left-- > 0) spread(w.p); else sure.delete(k); }, 600);
   const say = s => { if (alive && s !== state) onStatus(state = s); };
   const pack = m => ({ ...m, i: id, s: ses, q: ++q }), join = r => r.send(pack({ t: 'join', name: hello.name, u: r === routes.get(best) || !best ? 1 : 0 }));
   function choose() { // direct wins while it answers; otherwise the first relay that answers
@@ -100,7 +102,7 @@ export function joinRoom(code, hello, { onMessage, onStatus }) {
   function hear(m, k) {
     const r = routes.get(k); if (!alive || !r || !m) return; r.heard = Date.now(); if (m.at) r.rtt = Date.now() - m.at;
     if (m.t === 'who') return join(r); // the TV restarted, or thought we had gone
-    if (m.h !== tv) { tv = m.h; last = 0; } choose(); say('ok'); if (m.t === 'pong') return;
+    if (m.h !== tv) { tv = m.h; last = 0; } choose(); say('ok'); if (m.t === 'pong') return; if (m.t === 'ack') return void sure.delete(m.k);
     if (m.t === 'state') { if (m.n < last) return; last = m.n; } onMessage(m);
   }
   const add = (k, send) => { const r = { send, heard: 0 }; routes.set(k, r); join(r); };
@@ -123,8 +125,8 @@ export function joinRoom(code, hello, { onMessage, onStatus }) {
   const timer = setInterval(beat, BEAT), wake = () => { if (document.hidden || !alive) return; for (const r of relays) r.poke(); if (cfg.direct && !routes.has('direct')) { fails = 0; } beat(); };
   globalThis.document?.addEventListener('visibilitychange', wake); globalThis.addEventListener?.('online', wake);
   return {
-    send(m) { const p = pack(m); if (SURE.has(m.t)) { p.x = p.u = 1; for (const [k, r] of routes) r.send({ ...p, u: k === best ? 1 : 0 }); } else routes.get(best)?.send({ ...p, u: 1 }); },
-    stop() { alive = false; clearInterval(timer); clearTimeout(again); for (const r of relays) r.close(); try { peer?.destroy(); } catch {} },
+    send(m) { const p = pack(m); if (SURE.has(m.t)) { p.x = 1; sure.set(p.q, { p, left: 5 }); spread(p); } else routes.get(best)?.send({ ...p, u: 1 }); },
+    stop() { alive = false; clearInterval(timer); clearInterval(resend); clearTimeout(again); for (const r of relays) r.close(); try { peer?.destroy(); } catch {} },
     get relayed() { return best !== 'direct'; }, up: () => relays.map(r => r.up), info: () => ({ best, ...Object.fromEntries([...routes].map(([k, r]) => [k, r.rtt])) }),
   };
 }
