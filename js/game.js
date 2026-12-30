@@ -5,12 +5,12 @@ import { POWERS } from './powers.js';
 
 import { ANIMALS } from './animals.js';
 // ---- points. Most points wins; ties go to whoever took fewer strokes.
-// An attack that lands pays `hit`. If the rival goes off the course because of it, the attacker's total for that attack is `off`.
-export const POINTS = { ace: 500, eagle: 400, birdie: 300, par: 200, bogey: 150, double: 100, sunk: 50, hit: 50, off: 100, missed: 100 };
+// An attack that lands pays `hit`, and knocking a rival's ball with your own pays `bump`. If the rival goes off the course because of it, the attacker's total for that attack is `off`.
+export const POINTS = { ace: 500, eagle: 400, birdie: 300, par: 200, bogey: 150, double: 100, sunk: 50, hit: 50, bump: 10, off: 100, missed: 100 };
 export function finishWord(strokes, par) {
   const d = strokes - par; return strokes === 1 ? ['Hole in one', 'ace'] : d <= -2 ? ['Eagle', 'eagle'] : d === -1 ? ['Birdie', 'birdie'] : d === 0 ? ['Par', 'par'] : d === 1 ? ['Bogey', 'bogey'] : d === 2 ? ['Double bogey', 'double'] : ['Sunk it', 'sunk'];
 }
-export const FORCED = 2, FUSE = 1.6, BLAST = 7, RUSH = 5; // Power Shot multiple, bomb fuse in seconds, blast radius (a tile is 2), seconds left after a Hurry Up
+export const FORCED = 2, FUSE = 1.6, BLAST = 7, RUSH = 5; // Power Shot multiple, bomb fuse in seconds, blast radius (a tile is 2), seconds left after a COUNTDOWN
 export const LIMIT = 12, CLOCK = 30, MAX_HELD = 5, MAX_PLAYERS = 12;
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
@@ -42,7 +42,7 @@ export class Game {
   choose(id, a) { const p = this.player(id), n = ANIMALS.find(q => q.id === a); if (!p || !n || this.phase !== 'lobby' || this.players.some(q => q !== p && q.animal === a)) return; p.animal = n.id; p.color = n.color; this.on('players'); }
   award(p, n, why) { if (!p) return; p.points[this.hi] = (p.points[this.hi] || 0) + n; p.bonus.push([why, n]); this.on('points', p, n, why); }
   // `o` landed an attack on p: pay now, and remember who did it in case the ball leaves the course
-  attack(o, p, verb) { this.award(this.player(o), POINTS.hit, `${verb} ${p.name}`); p.ball.by = o; }
+  attack(o, p, verb, n = POINTS.hit) { this.award(this.player(o), n, `${verb} ${p.name}`); p.ball.by = o; p.ball.paid = n; }
   leader() { return this.active[0]; }
 
   start(course) {
@@ -191,14 +191,14 @@ export class Game {
         const own = this.phase === 'roll' && p === this.cur; if (own) p.strokes++;
         // whoever caused it ends up with `off` points: a hit has already paid part of that, a handicap has paid nothing yet
         const due = new Map(); if (own) for (const k of ['power', 'stun', 'ice', 'size', 'rush']) if (p.ball.fx[k]) due.set(p.ball.fx[k], POINTS.off);
-        if (p.ball.by) due.set(p.ball.by, POINTS.off - POINTS.hit);
+        if (p.ball.by) due.set(p.ball.by, POINTS.off - p.ball.paid);
         for (const [o, n] of due) this.award(this.player(o), n, `Sent ${p.name} off`);
         e.by = [...due.keys()].map(o => this.player(o)).filter(Boolean); p.ball.by = null;
         this.on('oob', p, own, e);
         w.place(p.ball, ...p.ball.safe); p.ball.flung = true;
       } else {
         if (e.t === 'fling' && e.owner) this.attack(e.owner, p, 'Flung');
-        if (e.t === 'clack' && this.phase === 'roll' && e.s > 1.2 && e.ids.includes(this.cur.id)) { const q = this.player(e.ids.find(i => i !== this.cur.id)); if (q && !this.bumped.has(q.id)) { this.bumped.add(q.id); this.attack(this.cur.id, q, 'Bumped'); } }
+        if (e.t === 'clack' && this.phase === 'roll' && e.s > 1.2 && e.ids.includes(this.cur.id)) { const q = this.player(e.ids.find(i => i !== this.cur.id)); if (q && !this.bumped.has(q.id)) { this.bumped.add(q.id); this.attack(this.cur.id, q, 'Bumped', POINTS.bump); } }
         this.on('fx', e);
       }
     }
@@ -210,7 +210,7 @@ export class Game {
       if (!p.connected) { p.away += dt; if (p.away > 12) this.nextTurn(); return; }
       if (!w.settled()) { if (this.time > 25) w.settle(); return; }
       if (!this.bombs.length) { p.clock -= dt; if (p.clock <= 0) { // too slow: it costs a stroke and the turn
-        p.strokes++; if (p.pending.rush) this.award(this.player(p.pending.rush), POINTS.hit, `Hurried ${p.name}`); this.on('late', p);
+        p.strokes++; if (p.pending.rush) this.award(this.player(p.pending.rush), POINTS.hit, `Timed out ${p.name}`); this.on('late', p);
         if (p.strokes >= LIMIT) this.finish(p, 'limit'); this.phase = 'wait'; this.time = -1; this.pull = 0; // a beat before the next player's clock starts
       } }
     }

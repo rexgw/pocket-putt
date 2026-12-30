@@ -55,7 +55,7 @@ let side = 0;
 function react(p, i) { const [w, m] = REACTIONS[i], y = [4, 36, 66][side % 3], l = side++ % 2; el('re pen' + (l ? ' l' : ''), `${head(p.animal, m)}<span>${w}</span>`, 2800, $('#react')).style.cssText = `top:${y}%;${l ? 'right:0' : 'left:0'}`; }
 
 function wrap(p) { // the hole in a few words, for the board
-  const by = {}; for (const [w, n] of p.bonus) { const k = w.replace(/^(Blasted|Bumped|Flung|Hurried) .*/, '$1').replace(/^Sent .*/, 'Sent off'); by[k] = (by[k] || 0) + n; }
+  const by = {}; for (const [w, n] of p.bonus) { const k = w.replace(/^(Blasted|Bumped|Flung|Timed out) .*/, '$1').replace(/^Sent .*/, 'Sent off'); by[k] = (by[k] || 0) + n; }
   return Object.entries(by).map(([k, n]) => `${k} +${n}`).join(', ') || (p.result === 'away' ? 'Away' : 'Nothing this time');
 }
 function board() {

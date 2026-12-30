@@ -12,12 +12,12 @@ Party mini golf. The 3D course runs on a TV or laptop, and up to 12 people putt 
 
 | Finish | Points | | Trouble | Points |
 |---|---|---|---|---|
-| Hole in one | 500 | | Your bomb, tornado or ball hits a rival | 50 each |
+| Hole in one | 500 | | Your bomb or tornado hits a rival | 50 each |
 | Eagle | 400 | | Your attack sends a rival off the course | 100 in total |
-| Birdie | 300 | | A rival runs out of time after your Hurry Up | 50 |
+| Birdie | 300 | | A rival runs out of time after your COUNTDOWN | 50 |
 | Par | 200 | | | |
 | Bogey | 150 | | | |
-| Double bogey | 100 | | | |
+| Double bogey | 100 | | Your ball bumps a rival's ball | 10 |
 | Anything else that goes in | 50 | | | |
 
 Values are in `POINTS` in `js/game.js`. Rivals can't see which power-ups you hold. Characters are drawn in `js/animals.js`.

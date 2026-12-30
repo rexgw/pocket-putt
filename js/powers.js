@@ -9,7 +9,7 @@ export const POWERS = {
   ice: { name: 'Ice Rink', who: 'others', color: '#7ff0ff', text: 'Everyone else slides on ice on their next shot.', solo: false },
   swap: { name: 'Swap', who: 'course', color: '#59e08c', text: 'Trade places with a random player.', solo: false },
   bomb: { name: 'Bomb', who: 'me', color: '#ff9b9b', text: 'Take your shot. When your ball stops or drops in the hole, it blows up and blasts nearby players back.', solo: false },
-  rush: { name: 'Hurry Up', who: 'current', color: '#ffa8dc', text: 'Cuts the player who is aiming down to 5 seconds.', solo: false },
+  rush: { name: 'COUNTDOWN', who: 'current', color: '#ffa8dc', text: 'Cuts the player who is aiming down to 5 seconds.', solo: false },
   shield: { name: 'Shield', who: 'me', color: '#ffd166', text: 'Blocks the next power-up used against you.', solo: false },
 };
 // simple 24x24 line icons

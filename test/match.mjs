@@ -70,7 +70,9 @@ console.log(used, count);
   const mk = () => { const G = new Game(); G.join('a', 'A'); G.join('b', 'B'); G.start(0); while (!G.canShoot) G.update(1 / 60); return G; }, off = (G, p) => { G.world.events.push({ t: 'oob', id: p.id, x: 0, y: 0, z: 0 }); G.update(1 / 60); };
   let G = mk(), [a, b] = G.players; G.world.place(b.ball, 1, 0, 3); G.explode({ x: 0.5, y: 0, z: 3, owner: 'a' }); if (G.total(a) !== 50) throw Error('hit'); off(G, b); if (G.total(a) !== 100 || b.strokes) throw Error('sent off ' + G.total(a) + ' ' + b.strokes); off(G, b); if (G.total(a) !== 100) throw Error('paid twice');
   G = mk(); [a, b] = G.players; b.held = ['stun']; G.use('b', 0); G.shoot('a', 0.3); off(G, a); if (G.total(b) !== 100 || a.strokes !== 2) throw Error('handicap ' + G.total(b));
-  // Hurry Up: only on a rival who is aiming, and a shield stops it
+  // a bump pays 10, and still 100 in total if it sends the rival off
+  G = mk(); [a, b] = G.players; G.world.place(b.ball, a.ball.p[0], 0, a.ball.p[2] - 1.5); G.update(1 / 60); while (!G.canShoot) G.update(1 / 60); G.shoot('a', 0.4, -G.base); for (let i = 0; i < 120 && !G.total(a); i++) G.update(1 / 60); if (G.total(a) !== 10) throw Error('bump ' + G.total(a)); off(G, b); if (G.total(a) !== 100 || b.strokes) throw Error('bumped off ' + G.total(a));
+  // COUNTDOWN: only on a rival who is aiming, and a shield stops it
   G = mk(); [a, b] = G.players; a.held = ['rush']; if (G.use('a', 0)) throw Error('rushed self'); b.held = ['rush', 'rush']; a.shield = true; G.use('b', 0); if (a.clock < 29) throw Error('shield'); G.use('b', 0); if (a.clock !== 5) throw Error('rush');
   let t = 0; while (!a.strokes) { G.update(1 / 60); t += 1 / 60; } if (G.phase !== 'wait') throw Error('no pause'); while (G.cur === a) G.update(1 / 60); if (Math.abs(t - 5) > 0.1 || a.strokes !== 1 || a.pending.rush || G.total(b) !== 50) throw Error('late ' + t); if (b.clock !== 30) throw Error('clock');
   for (t = 0; !b.done && t < 900; t += 1 / 30) G.update(1 / 30); if (b.strokes !== 12) throw Error('idle player');
