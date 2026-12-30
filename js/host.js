@@ -21,10 +21,11 @@ function event(t, p, k, x) {
   if (t === 'turn') { over = false; sfx.turn(); room.send(p.id, { t: 'buzz', ms: 120 }); }
   if (t === 'shot') { over = false; sfx.putt(k); }
   if (t === 'pickup') { sfx.pickup(); R.spark(x.x, x.y + 0.8, x.z, '#ffc531', 18, 4); toast(k, `${p.name} found ${POWERS[k].name}`, ''); room.send(p.id, { t: 'got', k }); }
-  if (t === 'use') { sfx.use(); const who = POWERS[k].who === 'others' || k === 'swap' || k === 'bomb' ? x.length ? 'Hits ' + x.map(q => q.name).join(', ') : 'Every shield held' : POWERS[k].text; toast(k, `${p.name} used ${POWERS[k].name}`, who, 3600); for (const q of x) if (q !== p) room.send(q.id, { t: 'hit', k, by: p.name }); }
+  if (t === 'use') { sfx.use(); const who = POWERS[k].who === 'others' || k === 'swap' ? x.length ? 'Hits ' + x.map(q => q.name).join(', ') : 'Every shield held' : POWERS[k].text; toast(k, `${p.name} used ${POWERS[k].name}`, who, 3600); for (const q of x) if (q !== p) room.send(q.id, { t: 'hit', k, by: p.name }); }
   if (t === 'blocked') { toast('shield', `${p.name}'s shield blocked it`, ''); room.send(p.id, { t: 'note', m: 'Your shield blocked a hit' }); }
   if (t === 'refuse') room.send(p.id, { t: 'note', m: k });
-  if (t === 'boom') { sfx.boom(); R.boom(p.x, p.y + 0.3, p.z); }
+  if (t === 'armed') sfx.tick();
+  if (t === 'boom') { sfx.boom(); R.boom(p.x, p.y + 0.3, p.z); const o = G.player(p.owner); toast('bomb', `${o.name}'s ball blew up`, k.length ? 'Blasted ' + k.map(q => q.name).join(', ') : 'Nobody was close enough'); for (const q of k) room.send(q.id, { t: 'hit', k: 'bomb', by: o.name }); }
   if (t === 'oob') { sfx.oob(); R.spark(x.x, -0.6, x.z, R.th.oob, 26, 5, 0.12); toast(null, `${p.name} is out`, k ? 'Plus one stroke, back to the last spot' : 'Back to the last spot, no penalty', 2200); }
   if (t === 'done' && k === 'cup') { const c = G.world.cup, d = p.strokes - G.level.par; sfx.cup(); R.confetti(c.x, c.y, c.z, p.color); toast(null, p.strokes === 1 ? 'Hole in one!' : ['Eagle', 'Birdie', 'Par', 'Bogey', 'Double bogey'][Math.max(-2, d) + 2] || `${d} over par`, `${p.name}, ${p.strokes} ${p.strokes === 1 ? 'stroke' : 'strokes'}`, 2600); }
   if (t === 'done' && k !== 'cup') toast(null, `${p.name} picks up`, k === 'time' ? 'Out of time on this hole' : `${LIMIT} strokes is the limit`, 2600);
@@ -65,7 +66,7 @@ function hud() {
   $('#list').innerHTML = G.players.map(p => `<div class="row ${p === G.cur ? 'on' : ''} ${p.connected ? '' : 'off'}">${dot(p.color)}<span class="n">${p.name}${p.connected ? '' : ' (away)'}</span><span class="h">${p.shield ? icon('shield', 18) : ''}${p.held.map(() => '<svg width="14" height="14" viewBox="0 0 14 14"><rect x="1" y="1" width="12" height="12" rx="3" fill="#ffc531"/></svg>').join('')}</span><span class="s">${p.done && p.result === 'cup' ? '✓ ' : ''}${p.strokes}</span></div>`).join('');
   const c = G.cur, T = $('#turn'); T.hidden = !c || G.phase === 'intro'; if (!c) return;
   T.children[0].textContent = c.connected ? `${c.name}'s putt` : `Waiting for ${c.name}`; T.children[0].style.color = c.color;
-  $('#fx').innerHTML = Object.keys({ ...c.pending, ...c.ball.fx }).map(k => `<span class="tagp" style="background:${POWERS[k].color}">${icon(k, 18)}${POWERS[k].name}</span>`).join('');
+  $('#fx').innerHTML = Object.keys({ ...c.pending, ...c.ball.fx }).filter(k => c.pending[k] || c.ball.fx[k]).map(k => `<span class="tagp" style="background:${POWERS[k].color}">${icon(k, 18)}${POWERS[k].name}</span>`).join('');
 }
 function stateFor(p) {
   const c = G.cur; return { t: 'state', phase: G.phase, me: { name: p.name, color: p.color, strokes: p.strokes, held: p.held, clock: Math.ceil(p.clock), done: p.done, fx: Object.keys(p.pending), shield: p.shield }, turn: c?.id === p.id, can: G.canShoot, cur: c ? { name: c.name, color: c.color } : null,
@@ -106,7 +107,7 @@ export function step(dt) {
   const key = G.phase + G.canShoot + (G.cur?.id || ''); if (key !== shown.key) { shown.key = key; dirty = true; }
   if (dirty) { dirty = false; G.phase === 'lobby' ? lobby() : hud(); broadcast(false); }
   if (tick > 0.5) { tick = 0; broadcast(false); }
-  if (G.cur && !$('#hud').hidden) { $('#bar').firstChild.style.transform = `scaleX(${G.phase === 'aim' ? G.aimPull : 0})`; const s = `Stroke ${G.cur.strokes + (G.phase === 'aim' ? 1 : 0)} of ${LIMIT}, ${fmt(Math.max(0, G.cur.clock))} left`; if (s !== shown.s) $('#turn').children[1].textContent = shown.s = s; }
+  if (G.cur && !$('#hud').hidden) { $('#bar').firstChild.style.transform = `scaleX(${G.phase === 'aim' ? G.cur.pending.power ? 1 : G.aimPull : 0})`; const s = `${G.phase === 'aim' && G.cur.pending.power ? 'Locked at 200% power. ' : ''}Stroke ${G.cur.strokes + (G.phase === 'aim' ? 1 : 0)} of ${LIMIT}, ${fmt(Math.max(0, G.cur.clock))} left`; if (s !== shown.s) $('#turn').children[1].textContent = shown.s = s; }
 }
 function loop(n) { if (!window.__stop && !document.hidden) R.pace(n - last); if (!window.__stop) step(Math.min(0.1, (n - last) / 1000)); last = n; requestAnimationFrame(loop); }
 requestAnimationFrame(loop); window.__putt = { G, R, step, get code() { return code; } };

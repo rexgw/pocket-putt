@@ -4,6 +4,7 @@ import { LEVELS } from './levels.js';
 import { POWERS } from './powers.js';
 
 export const COLORS = ['#ff5a4f', '#3fa7ff', '#ffd23f', '#58d66a', '#c77dff', '#ff9f1c', '#2de2e6', '#ff8fd0'];
+export const FORCED = 2, FUSE = 1.6, BLAST = 4; // Power Shot multiple, bomb fuse in seconds, blast radius (a tile is 2)
 export const LIMIT = 12, CLOCK = 120, MAX_HELD = 5, MAX_PLAYERS = 8;
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
@@ -60,7 +61,7 @@ export class Game {
     for (const x of w.boxes) if (!x.active) { x.active = true; for (const b of w.balls) if (b.inPlay && !b.holed && Math.hypot(b.p[0] - x.x, b.p[2] - x.z) < b.r + 0.55) x.blocked.add(b.id); }
     for (const T of w.tornadoes) T.turns--;
     w.tornadoes = w.tornadoes.filter(T => T.turns > 0);
-    for (const b of w.balls) if (b.inPlay && !b.holed) b.safe = [b.p[0], b.p[1] - b.r, b.p[2]];
+    for (const b of w.balls) if (b.inPlay && !b.holed) b.blasted = false, b.safe = [b.p[0], b.p[1] - b.r, b.p[2]];
     const i = this.cur ? this.order.indexOf(this.cur.id) : -1;
     for (let k = 1; k <= this.order.length; k++) {
       const p = this.player(this.order[(i + k + this.order.length) % this.order.length]);
@@ -76,16 +77,16 @@ export class Game {
   // turn the camera (and the aim with it)
   aim(id, d) { if (this.phase === 'aim' && this.cur?.id === id && Number.isFinite(d)) this.look(this.base + Math.max(-1, Math.min(1, d))); }
   // slingshot: v is the pull length 0..1, a is the shot angle relative to the camera. Letting go at 0 puts the aim back.
-  setPull(id, v, a = 0) { if (this.phase !== 'aim' || this.cur?.id !== id) return; this.pull = Math.max(0, Math.min(1, +v || 0)); this.yaw = this.base + (this.pull && Number.isFinite(a) ? a : 0); }
+  setPull(id, v, a = 0) { if (this.phase !== 'aim' || this.cur?.id !== id) return; this.pull = Math.max(0, Math.min(1, +v || 0)); if (this.pull >= 0.03 && this.cur.pending.power) this.pull = 1; this.yaw = this.base + (this.pull && Number.isFinite(a) ? a : 0); }
   get canShoot() { return this.phase === 'aim' && this.world.settled() && !this.bombs.length; }
   // what the arrow shows (and what a shot uses), stun wobble included
   get aimYaw() { const t = this.now || 0; return this.yaw + (this.cur?.pending.stun ? 0.34 * Math.sin(t * 2.3) + 0.17 * Math.sin(t * 4.1 + 1) : 0); }
-  get aimPull() { const t = this.now || 0; return this.pull && this.cur?.pending.stun ? Math.max(0.03, Math.min(1, this.pull * (1 + 0.35 * Math.sin(t * 5.3)))) : this.pull; }
+  get aimPull() { const t = this.now || 0; return this.pull && this.cur?.pending.stun && !this.cur.pending.power ? Math.max(0.03, Math.min(1, this.pull * (1 + 0.35 * Math.sin(t * 5.3)))) : this.pull; }
   shoot(id, v, a = 0) {
     if (this.cur?.id !== id || !this.canShoot) return false;
     this.setPull(id, v, a); if (this.pull < 0.03) { this.pull = 0; return false; }
     const p = this.cur, b = p.ball, w = this.world, pow = Math.pow(this.aimPull, 1.25);
-    const speed = (0.5 + (MAX_SPEED - 0.5) * pow) * (p.pending.power ? 1.7 : 1);
+    const speed = p.pending.power ? MAX_SPEED * FORCED : 0.5 + (MAX_SPEED - 0.5) * pow;
     b.fx = p.pending; p.pending = {}; p.strokes++;
     for (const q of w.balls) q.flung = false;
     w.launch(b, this.aimYawFrom(b.fx), speed);
@@ -106,15 +107,15 @@ export class Game {
     const others = this.players.filter(q => q !== p && !q.done), no = m => { this.on('refuse', p, m); return false; };
     const prog = q => w.progress(q.ball.p[0], q.ball.p[2], q.ball.p[1]);
     const onCourse = others.filter(q => q.ball.inPlay && !q.ball.holed);
-    if ((k === 'ghost' || k === 'magnet') && p.done) return no('You already finished this hole');
-    if ((k === 'swap' || k === 'bomb') && !this.canShoot) return no('Wait for the balls to stop');
-    if ((k === 'swap' || k === 'bomb') && !onCourse.length) return no('Nobody else is on the course yet');
+    if (['ghost', 'magnet', 'bomb'].includes(k) && p.done) return no('You already finished this hole');
+    if (['ghost', 'magnet', 'bomb'].includes(k) && p.pending[k] || k === 'bomb' && p.ball.fx.bomb && this.phase === 'roll' && this.cur === p) return no(`${POWERS[k].name} is already active`);
+    if (k === 'swap' && !this.canShoot) return no('Wait for the balls to stop');
+    if (k === 'swap' && !onCourse.length) return no('Nobody else is on the course yet');
     if (k === 'swap' && (p.done || !p.ball.inPlay)) return no('Your ball has to be on the course');
-    if (['stun', 'size', 'ice'].includes(k) && !others.length) return no('Nobody left to use it on');
+    if (['stun', 'size', 'ice', 'power'].includes(k) && !others.length) return no('Nobody left to use it on');
     if (k === 'shield' && p.shield) return no('Your shield is already up');
     const hit = [];
-    if (['stun', 'size', 'ice'].includes(k)) for (const q of others) if (!this.blocked(q)) { q.pending[k] = true; hit.push(q); }
-    if (k === 'power') for (const q of this.players) if (!q.done) { q.pending.power = true; hit.push(q); }
+    if (['stun', 'size', 'ice', 'power'].includes(k)) for (const q of others) if (!this.blocked(q)) { q.pending[k] = true; hit.push(q); }
     if (k === 'ghost' || k === 'magnet') p.pending[k] = true;
     if (k === 'shield') p.shield = true;
     if (k === 'tornado') {
@@ -132,19 +133,17 @@ export class Game {
         if (this.cur) this.look(w.suggestYaw(this.cur.ball.p[0], this.cur.ball.p[2], this.cur.ball.p[1]));
       }
     }
-    if (k === 'bomb') {
-      const q = onCourse.sort((a, b) => prog(a) - prog(b))[0]; hit.push(q);
-      const a = Math.random() * 6.283, B = q.ball; this.bombs.push({ x: B.p[0] + Math.cos(a) * 0.55, y: B.p[1] - B.r, z: B.p[2] + Math.sin(a) * 0.55, fuse: 3, owner: id });
-    }
+    if (k === 'bomb') { if (this.phase === 'roll' && this.cur === p) p.ball.fx.bomb = true; else p.pending.bomb = true; } // used mid-roll, it arms the shot in progress
     p.held.splice(slot, 1); this.on('use', p, k, hit); return true;
   }
   explode(B) {
+    const hit = [];
     for (const p of this.players) {
       const b = p.ball; if (p.id === B.owner || !b.inPlay || b.holed) continue;
-      const dx = b.p[0] - B.x, dz = b.p[2] - B.z, d = Math.hypot(dx, dz) || 0.01; if (d > 3.2 || Math.abs(b.p[1] - B.y) > 1.5 || this.blocked(p)) continue;
-      const s = 9 * (1 - d / 4.5); b.v = [dx / d * s, 3.8, dz / d * s]; b.asleep = false; b.still = 0;
+      const dx = b.p[0] - B.x, dz = b.p[2] - B.z, d = Math.hypot(dx, dz) || 0.01; if (d > BLAST || Math.abs(b.p[1] - B.y) > 1.5 || this.blocked(p)) continue;
+      const s = 11 * (1 - 0.65 * d / BLAST); hit.push(p); b.v = [dx / d * s, 1.8, dz / d * s]; b.asleep = false; b.still = 0; b.blasted = true;
     }
-    this.on('boom', B);
+    this.on('boom', B, hit);
   }
 
   finish(p, result) { p.done = true; p.result = result; if (result !== 'cup') { p.strokes = LIMIT; p.ball.inPlay = false; } p.pending = {}; this.on('done', p, result); }
@@ -185,7 +184,12 @@ export class Game {
     }
     if (this.phase === 'roll' && this.time > 0.35 && (w.settled() || this.time > 16)) {
       if (!w.settled()) w.settle();
-      const p = this.cur; p.ball.fx = {};
+      const p = this.cur, b = p.ball;
+      if (this.bombs.length) return;
+      if (b.fx.bomb) { // the ball has stopped: now it is a bomb
+        b.fx = {}; if (b.inPlay && !b.holed) { this.bombs.push({ x: b.p[0], y: b.p[1] - b.r, z: b.p[2], fuse: FUSE, owner: p.id }); this.time = 0; this.on('armed', p); return; }
+      }
+      b.fx = {};
       if (!p.done && p.strokes >= LIMIT) this.finish(p, 'limit');
       this.linger = (this.linger || 0) + dt; if (this.linger < (p.done ? 1.6 : 0.6)) return; this.linger = 0;
       this.nextTurn();

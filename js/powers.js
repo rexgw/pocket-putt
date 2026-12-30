@@ -1,14 +1,14 @@
 // who: 'me' = your next shot, 'others' = everyone else, 'all' = everyone, 'course' = placed on the course
 export const POWERS = {
   tornado: { name: 'Tornado', who: 'course', color: '#8fd3ff', text: 'Drops a twister on a choke point for one full round. It never touches you.', solo: false },
-  power: { name: 'Power Shot', who: 'all', color: '#ff8a3d', text: 'Everyone gets 70% more power on their next shot.', solo: true },
+  power: { name: 'Power Shot', who: 'others', color: '#ff8a3d', text: 'Everyone else is locked at 200% power on their next shot. They can only aim.', solo: false },
   stun: { name: 'Stun', who: 'others', color: '#ffe14d', text: 'Everyone else aims with a wobble on their next shot.', solo: false },
   size: { name: 'Size Up', who: 'others', color: '#ff6fae', text: 'Everyone else gets a giant ball until their next shot is done.', solo: false },
   ghost: { name: 'Ghost Ball', who: 'me', color: '#c9b8ff', text: 'Your next shot passes through obstacles and other balls.', solo: true },
   magnet: { name: 'Magnet Cup', who: 'me', color: '#ff5a5a', text: 'On your next shot, the hole pulls your ball in.', solo: true },
   ice: { name: 'Ice Rink', who: 'others', color: '#7ff0ff', text: 'Everyone else slides on ice on their next shot.', solo: false },
   swap: { name: 'Swap', who: 'course', color: '#59e08c', text: 'Trade places with a random player.', solo: false },
-  bomb: { name: 'Bomb', who: 'course', color: '#ff9b9b', text: 'Lands by the leader and blows up in 3 seconds. You are safe.', solo: false },
+  bomb: { name: 'Bomb', who: 'me', color: '#ff9b9b', text: 'Take your shot. When your ball stops, it blows up and blasts nearby players back.', solo: false },
   shield: { name: 'Shield', who: 'me', color: '#ffd166', text: 'Blocks the next power-up used against you.', solo: false },
 };
 // simple 24x24 line icons

@@ -25,3 +25,36 @@ console.log(used, count);
   if (p.held.length !== 5 || !box.active) throw Error('bag limit is wrong: ' + p.held.length);
   console.log('bag limit ok');
 }
+{ // Power Shot: only the others, always double the normal maximum, whatever they pull
+  const G = new Game(); G.join('a', 'A'); G.join('b', 'B'); G.start(0); while (!G.canShoot) G.update(1 / 60);
+  const [a, b] = G.players; a.held = ['power']; G.use('a', 0); if (a.pending.power || !b.pending.power) throw Error('power shot hit the wrong player');
+  G.shoot('a', 0.4); while (G.cur !== b || !G.canShoot) G.update(1 / 60);
+  G.shoot('b', 0.1); const v = Math.hypot(b.ball.v[0], b.ball.v[2]); if (Math.abs(v - 38) > 0.01) throw Error('locked power is ' + v);
+  console.log('power shot ok');
+}
+{ // Bomb: goes off after the ball stops, moves a rival in range, leaves its owner and distant balls alone
+  const G = new Game((t, p, k) => { if (t === 'boom') G.hit = k.map(q => q.id); }); for (const i of 'abcd') G.join(i, i); G.start(0); while (!G.canShoot) G.update(1 / 60);
+  const [a, b, c, d] = G.players, w = G.world; a.held = ['bomb']; G.use('a', 0); d.shield = true;
+  for (const [p, x, z] of [[b, 1, 3.4], [c, 0, -5.2], [d, -1.2, 3.4]]) w.place(p.ball, x, 0, z);
+  while (!G.canShoot) G.update(1 / 60);
+  const at = c.ball.p.slice(); if (!G.shoot('a', 0.2)) throw Error('no shot'); let stopped = false, own;
+  for (let i = 0; i < 1200 && !G.hit; i++) { G.update(1 / 60); if (G.bombs.length && !stopped) { stopped = true; own = a.ball.p.slice(); if (!a.ball.asleep) throw Error('armed while moving'); } }
+  if (G.hit?.join() !== 'b') throw Error('blast hit ' + G.hit); if (d.shield) throw Error('shield not used');
+  while (G.phase === 'roll') G.update(1 / 60); if (Math.hypot(a.ball.p[0] - own[0], a.ball.p[2] - own[2]) > 0.01) throw Error('owner moved'); if (Math.hypot(c.ball.p[0] - at[0], c.ball.p[2] - at[2]) > 0.01) throw Error('far ball moved');
+  console.log('bomb ok');
+}
+{ // every power-up is equally likely
+  const G = new Game(), n = {}; G.join('a', 'A'); G.join('b', 'B'); G.start(0); const p = G.players[0];
+  for (let i = 0; i < 50000; i++) { p.held = []; G.give(p, { active: true }); n[p.held[0]] = (n[p.held[0]] || 0) + 1; }
+  const v = Object.values(n); if (v.length !== 10 || Math.min(...v) < 4650 || Math.max(...v) > 5350) throw Error('uneven draw ' + JSON.stringify(n));
+  console.log('equal draw ok');
+}
+{ // blasted balls end up farther from the bomb than they started, walls or not
+  let lost = 0, worse = 0, n = 0, gain = 0; for (let h = 0; h < 24; h++) for (let k = 0; k < 12; k++) {
+    const G = new Game(); G.join('a', 'A'); G.join('b', 'B'); G.start('all'); G.hi = h; G.startHole(); while (!G.canShoot) G.update(1 / 60);
+    const w = G.world, t = w.tee, an = k * Math.PI / 6, x = t.x + Math.cos(an) * 1.3, z = t.z + Math.sin(an) * 1.3; if (!w.free(x, t.y, z, 0.2)) continue; const b = G.players[1].ball; w.place(b, x, t.y, z);
+    const d0 = Math.hypot(b.p[0] - t.x, b.p[2] - t.z); G.explode({ x: t.x, y: t.y, z: t.z, owner: 'a' }); let out = false; for (let i = 0; i < 1500 && !w.settled(); i++) { w.step(); if (w.events.splice(0).some(e => e.t === 'oob')) { out = true; break; } }
+    if (out) { lost++; continue; } const d = Math.hypot(b.p[0] - t.x, b.p[2] - t.z); n++; gain += d - d0; if (d < d0 - 0.1) worse++;
+  }
+  console.log(`blast: ${n} trials, average push ${(gain / n / 2).toFixed(1)} tiles, ended closer ${worse}, knocked off the course ${lost}`); if (worse > n * 0.05) throw Error('blasts bounce back');
+}

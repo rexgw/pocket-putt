@@ -26,7 +26,7 @@ function onMessage(m) {
   if (m.t === 'state') { S = m; draw(); } if (m.t === 'buzz') buzz(m.ms);
   if (m.t === 'full') { net.stop(); $('#msg').textContent = 'This game already has 8 players.'; $('#jb').disabled = false; }
   if (m.t === 'got') { buzz([40, 40, 40]); note(m.k, `You got ${POWERS[m.k].name}`, POWERS[m.k].text, 4000); }
-  if (m.t === 'hit') { buzz([90, 50, 90]); note(m.k, `${m.by} used ${POWERS[m.k].name}`, { stun: 'Your aim wobbles next shot.', size: 'Your ball is giant next shot.', ice: 'You slide like ice next shot.', power: 'You get 70% more power next shot.', swap: 'You traded places.', bomb: 'Bomb by your ball!' }[m.k] || ''); }
+  if (m.t === 'hit') { buzz([90, 50, 90]); note(m.k, `${m.by} used ${POWERS[m.k].name}`, { stun: 'Your aim wobbles next shot.', size: 'Your ball is giant next shot.', ice: 'You slide like ice next shot.', power: 'Your next shot is locked at 200% power. You can only aim.', swap: 'You traded places.', bomb: 'You got blasted.' }[m.k] || ''); }
   if (m.t === 'note') note(null, m.m, '', 2400);
 }
 let slots = '', watch = '';
@@ -59,11 +59,12 @@ const rest = () => [pad.clientWidth / 2, Math.min(pad.clientHeight * 0.36, pad.c
 function reset(tell = true) { const had = from || pull.v; from = null; pull = { v: 0, a: 0 }; trail = []; turn = 0; paint(); if (tell && had) net.send({ t: 'pull', v: 0 }); sent = '0'; }
 function read(x, y) { const dx = x - from[0], dy = y - from[1], d = Math.hypot(dx, dy); return d < DEAD ? { v: 0, a: 0, dx, dy } : { v: Math.min(1, (d - DEAD) / reach() + TAUT), a: Math.atan2(-dx, dy), dx, dy }; }
 function paint() {
+  const lock = !!S?.me.fx.includes('power'); pad.classList.toggle('lock', lock);
   const [hx, hy] = from ? from.slice(2) : rest(), R = reach(), { v, a } = pull, d = v ? DEAD + (v - TAUT) * R : 0, kx = hx - Math.sin(a) * d, ky = hy + Math.cos(a) * d, set = (e, o) => { for (const k in o) e.setAttribute(k, o[k]); };
   [...$('#rings').children].forEach((c, i) => set(c, { cx: hx, cy: hy, r: DEAD + R * (i + 1) / 3 })); set($('#home'), { cx: hx, cy: hy }); set($('#knob'), { cx: kx, cy: ky }); set($('#band'), { d: v ? `M${hx} ${hy}L${kx} ${ky}` : '' });
-  const L = 46 + v * 90, W = 13 + v * 13, s = Math.sin(a), c = -Math.cos(a), P = (f, r) => `${hx + s * f - c * r} ${hy + c * f + s * r}`; // the way the ball will go
-  set($('#shot'), { d: v ? `M${P(18, -W * 0.4)}L${P(L, -W * 0.4)}L${P(L, -W)}L${P(L + W * 1.7, 0)}L${P(L, W)}L${P(L, W * 0.4)}L${P(18, W * 0.4)}Z` : '', fill: v > 0.75 ? '#ff4a3d' : v > 0.4 ? '#ffc531' : '#58d66a' });
-  $('#pct').textContent = v ? Math.round(v * 100) + '%' : ''; $('#pl').textContent = v ? 'Let go to putt, slide back to cancel' : 'Pull back to aim and set power';
+  const L = lock ? 74 : 46 + v * 90, W = lock ? 24 : 13 + v * 13, s = Math.sin(a), c = -Math.cos(a), P = (f, r) => `${hx + s * f - c * r} ${hy + c * f + s * r}`; // the way the ball will go
+  set($('#shot'), { d: v ? `M${P(18, -W * 0.4)}L${P(L, -W * 0.4)}L${P(L, -W)}L${P(L + W * 1.7, 0)}L${P(L, W)}L${P(L, W * 0.4)}L${P(18, W * 0.4)}Z` : '', fill: lock ? '#ff4a3d' : v > 0.75 ? '#ff4a3d' : v > 0.4 ? '#ffc531' : '#58d66a' });
+  $('#pct').textContent = lock ? '200%' : v ? Math.round(v * 100) + '%' : ''; $('#pct').style.color = lock ? '#ff8a3d' : ''; $('#pl').textContent = v ? 'Let go to putt, slide back to cancel' : lock ? 'Power is locked. Pull back to aim' : 'Pull back to aim and set power';
 }
 pad.onpointerdown = e => { if (from) return; const b = pad.getBoundingClientRect(); pad.setPointerCapture(e.pointerId); from = [e.clientX, e.clientY, e.clientX - b.left, e.clientY - b.top, e.pointerId]; trail = []; paint(); };
 pad.onpointermove = e => { if (!from || e.pointerId !== from[4]) return; pull = read(e.clientX, e.clientY); trail.push([e.timeStamp, pull]); if (trail.length > 30) trail.shift(); paint(); };

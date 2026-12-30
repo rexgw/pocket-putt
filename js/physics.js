@@ -257,7 +257,7 @@ export class World {
     b.v = [0, 0, 0]; b.inPlay = true; b.asleep = false; b.still = 0; b.safe = [b.p[0], b.p[1] - b.r, b.p[2]];
   }
   launch(b, yaw, speed) {
-    b.v = [Math.sin(yaw) * speed, 0, -Math.cos(yaw) * speed]; b.asleep = false; b.still = 0; b.flung = false;
+    b.v = [Math.sin(yaw) * speed, 0, -Math.cos(yaw) * speed]; b.asleep = false; b.still = 0; b.flung = b.blasted = false;
   }
   settled() { return this.balls.every(b => !b.inPlay || b.holed || b.asleep); }
   settle() { for (const b of this.balls) if (b.inPlay && !b.holed) { b.asleep = true; b.v = [0, 0, 0]; } }
@@ -302,7 +302,7 @@ export class World {
       const vn = (v[0] - s[0]) * nx + (v[1] - s[1]) * ny + (v[2] - s[2]) * nz;
       if (best.mover) moverTouch = true;
       if (vn < 0) {
-        let e = best.e; if (ny > 0.5 && vn > -1.3) e = 0;
+        let e = best.e; if (ny > 0.5 && vn > -1.3) e = 0; if (b.blasted && (ny < 0.5 || best.kind !== 'floor') && !best.bumper) e = 0; // a blasted ball thuds into walls instead of bouncing back
         let j = -(1 + e) * vn; if (best.bumper && ny < 0.5) j = -vn + Math.max(7, -vn * 0.9);
         v[0] += j * nx; v[1] += j * ny; v[2] += j * nz;
         if (vn < -1 && ny < 0.6) this.events.push({ t: best.bumper ? 'bumper' : 'wall', s: -vn, x: p[0], y: p[1], z: p[2], ref: best });

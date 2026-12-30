@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BLAST, FUSE } from './game.js';
 import { STEP, WALL, corners, DIRS, CUP_R } from './physics.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 
@@ -63,7 +64,7 @@ export class Renderer {
     this.swirl = canvasTex(128, 128, (g, w) => { g.translate(64, 64); for (let a = 0; a < 5; a++) { g.rotate(Math.PI * 0.4); g.strokeStyle = '#fff'; g.lineWidth = 7; g.beginPath(); for (let i = 0; i < 40; i++) { const q = i / 40 * 2.6, d = 6 + i * 1.4; g.lineTo(Math.cos(q) * d, Math.sin(q) * d); } g.stroke(); } });
     // aim arrow
     this.arrow = new THREE.Group(); this.dots = [];
-    for (let i = 0; i < 12; i++) { const m = new THREE.Mesh(new THREE.CircleGeometry(0.09, 14).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, depthTest: false, toneMapped: false })); m.renderOrder = 5; this.dots.push(m); this.arrow.add(m); }
+    for (let i = 0; i < 20; i++) { const m = new THREE.Mesh(new THREE.CircleGeometry(0.09, 14).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, depthTest: false, toneMapped: false })); m.renderOrder = 5; this.dots.push(m); this.arrow.add(m); }
     const s = new THREE.Shape(); s.moveTo(0, 0.5); s.lineTo(0.36, -0.12); s.lineTo(0, 0.05); s.lineTo(-0.36, -0.12);
     this.tip = new THREE.Mesh(new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, depthTest: false, toneMapped: false })); this.tip.renderOrder = 6; this.arrow.add(this.tip); this.scene.add(this.arrow); this.arrow.visible = false;
     addEventListener('resize', () => this.size()); this.size();
@@ -221,12 +222,13 @@ export class Renderer {
     for (const [id, o] of this.balls) if (!G.player(id)) { this.g.remove(o.m, o.tag, o.sh, o.stars); this.balls.delete(id); }
     for (const p of G.players) {
       const b = p.ball; if (!b) continue; const o = this.ball(p), [x, y, z] = b.p; o.sink = b.holed ? o.sink + dt : 0;
-      const vis = b.inPlay && (!b.holed || o.sink < 0.45); o.m.visible = vis; o.tag.visible = b.inPlay && !b.holed && G.phase !== 'intro' && !(p === G.cur && G.phase === 'aim');
+      const vis = b.inPlay && (!b.holed || o.sink < 0.45) && !G.bombs.some(B => B.owner === p.id); o.m.visible = vis; o.tag.visible = b.inPlay && !b.holed && G.phase !== 'intro' && !(p === G.cur && G.phase === 'aim');
       o.sh.visible = vis && p.shield; o.stars.visible = vis && !!p.pending.stun; if (!vis) { o.last = null; continue; }
       if (o.last) { const dx = x - o.last[0], dz = z - o.last[2], d = Math.hypot(dx, dz); if (d > 1e-5 && d < 2) { ax.set(dz / d, 0, -dx / d); q.setFromAxisAngle(ax, d / b.r); o.m.quaternion.premultiply(q); } }
       o.last = [x, y, z]; o.m.position.set(x, y - (b.holed ? o.sink * 1.6 : 0), z); if (b.holed) { o.m.position.x += (this.world.cup.x - x) * Math.min(1, o.sink * 5); o.m.position.z += (this.world.cup.z - z) * Math.min(1, o.sink * 5); }
       o.m.scale.setScalar(b.r); o.skin.paint.opacity = o.skin.White.opacity = b.fx.ghost || p.pending.ghost ? 0.38 : 1; o.sh.position.copy(o.m.position); o.sh.scale.setScalar(b.r * 1.5 + Math.sin(this.t * 4) * 0.02);
       o.stars.position.set(x, y + b.r + 0.35, z); o.stars.rotation.y = this.t * 4; o.tag.position.set(x, y + b.r + 0.55, z);
+      if ((b.fx.bomb || p.pending.bomb) && Math.random() < dt * 22) this.spark(x, y + b.r, z, '#ffb02e', 1, 1.4, 0.045, 0.35); // lit fuse
       const sp = Math.hypot(...b.v); o.tr += dt * sp; if (sp > 5 && o.tr > 0.35) { o.tr = 0; this.spark(x, y, z, b.fx.ice ? '#9ff3ff' : b.fx.power ? '#ff8a3d' : p.color, 1, 0.3, b.r * 0.45, 0.5, 0); }
     }
   }
@@ -236,7 +238,7 @@ export class Renderer {
     G.tick = t => rings.forEach((m, i) => { m.rotation.y = -t * (9 - i * 0.35) + i; m.position.x = Math.sin(t * 2.6 + i * 0.32) * 0.022 * i; m.position.z = Math.cos(t * 2.1 + i * 0.32) * 0.022 * i; }); return G;
   }
   sync(map, list, make) { for (const [k, m] of map) if (!list.includes(k)) { this.g.remove(m); map.delete(k); } for (const k of list) if (!map.has(k)) map.set(k, make(k)); }
-  bombMesh(B) { const lit = glow('#ff2a1a', 1), G = new THREE.Group(), m = piece('bomb', { glow: lit }), r = new THREE.Mesh(new THREE.RingGeometry(3.1, 3.2, 60).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff4a3d', transparent: true, opacity: 0.8, depthTest: false })); G.add(m, r); G.position.set(B.x, B.y + 0.03, B.z); this.g.add(G); G.tick = t => { const f = Math.sin(t * (6 + (3 - B.fuse) * 8)) > 0; lit.color.copy(hot('#ff2a1a', f ? 5 : 0.25)); if (f) this.spark(B.x, B.y + 0.75, B.z, '#ffd23f', 1, 1.6, 0.05, 0.3); }; return G; }
+  bombMesh(B) { const lit = glow('#ff2a1a', 1), G = new THREE.Group(), m = piece('bomb', { glow: lit }), r = new THREE.Mesh(new THREE.RingGeometry(BLAST - 0.1, BLAST, 72).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff4a3d', transparent: true, opacity: 0.8, depthTest: false })); G.add(m, r); G.position.set(B.x, B.y + 0.03, B.z); this.g.add(G); G.tick = t => { const f = Math.sin(t * (9 + (FUSE - B.fuse) * 16)) > 0; lit.color.copy(hot('#ff2a1a', f ? 5 : 0.25)); if (f) this.spark(B.x, B.y + 0.75, B.z, '#ffd23f', 1, 1.6, 0.05, 0.3); }; return G; }
 
   frame(G, dt, overview) {
     this.t += dt; const t = this.t, w = this.world; if (!w) return;
@@ -250,7 +252,7 @@ export class Renderer {
     // arrow
     const aim = G.phase === 'aim' && G.canShoot; this.arrow.visible = aim;
     if (aim) {
-      const b = G.cur.ball, y = G.aimYaw, k = G.aimPull, len = 2.2 + k * 3.2, c = col('#ffffff').lerp(col(k > 0.75 ? '#ff4a3d' : '#ffc531'), k ? 0.5 + k / 2 : 0);
+      const b = G.cur.ball, y = G.aimYaw, k = G.cur.pending.power ? 1 : G.aimPull, len = 2.2 + k * 3.2 + (G.cur.pending.power ? 2.6 : 0), c = col('#ffffff').lerp(col(k > 0.75 ? '#ff4a3d' : '#ffc531'), k ? 0.5 + k / 2 : 0);
       this.arrow.position.set(b.p[0], b.p[1] - b.r + 0.06, b.p[2]); this.arrow.rotation.y = -y; this.dots.forEach((d, i) => { const q = 0.45 + b.r + i * 0.38; d.visible = q < len + b.r - 0.25; d.position.z = -q; d.material.color.copy(c); }); this.tip.position.z = -(len + b.r); this.tip.material.color.copy(c); this.tip.scale.setScalar(1 + k * 0.5);
     }
     this.camera(G, dt, overview); this.seeThrough(G, dt); this.r.render(this.scene, this.cam);
@@ -280,7 +282,7 @@ export class Renderer {
       const b = G.cur.ball, B = G.bombs[0]; let yaw = G.base;
       if (G.phase === 'roll') { const s = Math.hypot(b.v[0], b.v[2]); if (s > 2 && !b.holed) this.wantYaw = Math.atan2(b.v[0], -b.v[2]); yaw = this.wantYaw ?? G.base; } else this.wantYaw = G.yaw;
       const d = Math.atan2(Math.sin(yaw - this.camYaw), Math.cos(yaw - this.camYaw)); this.camYaw += d * Math.min(1, dt * (G.phase === 'roll' ? 1.3 : 7));
-      if (B) { behind(B.x, B.y, B.z, this.camYaw, 8, 6, 0); ease = 5; } else behind(b.p[0], Math.max(0, b.p[1] - b.r), b.p[2], this.camYaw, 6.2, 4, 2.6);
+      if (B) { behind(B.x, B.y, B.z, this.camYaw, 9.5, 7, 0); ease = 5; } else behind(b.p[0], Math.max(0, b.p[1] - b.r), b.p[2], this.camYaw, 6.2, 4, 2.6);
       if (G.phase === 'roll') ease = 6;
     } else fit();
     const k = Math.min(1, dt * ease); this.pos.lerp(P, k); this.look.lerp(L, Math.min(1, k * 1.4)); this.shake = Math.max(0, this.shake - dt * 1.8); const s = this.shake * this.shake * 0.35;
