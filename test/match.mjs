@@ -46,7 +46,7 @@ console.log(used, count);
 { // every power-up is equally likely
   const G = new Game(), n = {}; G.join('a', 'A'); G.join('b', 'B'); G.start(0); const p = G.players[0];
   for (let i = 0; i < 50000; i++) { p.held = []; G.give(p, { active: true }); n[p.held[0]] = (n[p.held[0]] || 0) + 1; }
-  const v = Object.values(n); if (v.length !== 10 || Math.min(...v) < 4650 || Math.max(...v) > 5350) throw Error('uneven draw ' + JSON.stringify(n));
+  const v = Object.values(n); if (v.length !== 11 || Math.min(...v) < 4200 || Math.max(...v) > 4900) throw Error('uneven draw ' + JSON.stringify(n));
   console.log('equal draw ok');
 }
 { // blasted balls end up farther from the bomb than they started, walls or not
@@ -65,4 +65,17 @@ console.log(used, count);
   G.level.par === 2 || (() => { throw Error('par'); })(); a.strokes = 1; G.finish(a, 'cup'); if (G.total(a) !== 500) throw Error('ace'); a.points = []; a.strokes = 2; G.finish(a, 'cup'); if (G.total(a) !== 200) throw Error('par points'); a.points = []; a.strokes = 9; G.finish(a, 'cup'); if (G.total(a) !== 50) throw Error('sunk');
   G.explode({ x: 0.5, y: 0, z: 3, owner: 'p0' }); if (G.total(a) !== 100) throw Error('sabotage ' + G.total(a)); if (G.ranking()[0] !== a) throw Error('ranking');
   console.log('points ok');
+}
+{ // attacks: 50 for a hit, 100 in total if it sends the rival off, and no stroke for the victim
+  const mk = () => { const G = new Game(); G.join('a', 'A'); G.join('b', 'B'); G.start(0); while (!G.canShoot) G.update(1 / 60); return G; }, off = (G, p) => { G.world.events.push({ t: 'oob', id: p.id, x: 0, y: 0, z: 0 }); G.update(1 / 60); };
+  let G = mk(), [a, b] = G.players; G.world.place(b.ball, 1, 0, 3); G.explode({ x: 0.5, y: 0, z: 3, owner: 'a' }); if (G.total(a) !== 50) throw Error('hit'); off(G, b); if (G.total(a) !== 100 || b.strokes) throw Error('sent off ' + G.total(a) + ' ' + b.strokes); off(G, b); if (G.total(a) !== 100) throw Error('paid twice');
+  G = mk(); [a, b] = G.players; b.held = ['stun']; G.use('b', 0); G.shoot('a', 0.3); off(G, a); if (G.total(b) !== 100 || a.strokes !== 2) throw Error('handicap ' + G.total(b));
+  // Hurry Up: only on a rival who is aiming, and a shield stops it
+  G = mk(); [a, b] = G.players; a.held = ['rush']; if (G.use('a', 0)) throw Error('rushed self'); b.held = ['rush', 'rush']; a.shield = true; G.use('b', 0); if (a.clock < 29) throw Error('shield'); G.use('b', 0); if (a.clock !== 5) throw Error('rush');
+  let t = 0; while (!a.strokes) { G.update(1 / 60); t += 1 / 60; } if (G.phase !== 'wait') throw Error('no pause'); while (G.cur === a) G.update(1 / 60); if (Math.abs(t - 5) > 0.1 || a.strokes !== 1 || a.pending.rush || G.total(b) !== 50) throw Error('late ' + t); if (b.clock !== 30) throw Error('clock');
+  for (t = 0; !b.done && t < 900; t += 1 / 30) G.update(1 / 30); if (b.strokes !== 12) throw Error('idle player');
+  // a bomb that drops in goes off at the hole
+  let at; G = new Game((e, B) => { if (e === 'boom') at = B; }); G.join('a', 'A'); G.join('b', 'B'); G.start(0); while (!G.canShoot) G.update(1 / 60); [a, b] = G.players; const c = G.world.cup; a.held = ['bomb']; G.use('a', 0); G.world.place(b.ball, c.x + 1, c.y, c.z + 1); G.world.place(a.ball, c.x, c.y, c.z + 0.9); G.update(1 / 60); while (!G.canShoot) G.update(1 / 60); G.shoot('a', 0.2, -G.base);
+  for (let i = 0; i < 900 && !at; i++) G.update(1 / 60); if (!a.done || !at || Math.hypot(at.x - c.x, at.z - c.z) > 0.01 || G.total(a) < 550) throw Error('sunk bomb ' + a.done + G.total(a));
+  console.log('attacks, clock and sunk bomb ok');
 }

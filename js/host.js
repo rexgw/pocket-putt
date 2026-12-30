@@ -26,14 +26,15 @@ function event(t, p, k, x) {
   if (t === 'shot') { over = false; sfx.putt(k); }
   // rivals never see what was picked up, only that something was
   if (t === 'pickup') { sfx.pickup(); R.spark(x.x, x.y + 0.8, x.z, '#ffc531', 18, 4); toast(p, null, `${p.name} grabbed a power-up`); room.send(p.id, { t: 'got', k }); }
-  if (t === 'use') { sfx.use(); const w = POWERS[k].who; toast(p, k, `${p.name} used ${POWERS[k].name}`, w === 'others' || k === 'swap' ? x.length ? `on ${x.length === G.players.length - 1 && x.length > 2 ? 'everyone else' : list(x.map(q => q.name))}` : 'but every shield held' : POWERS[k].text, 3600); for (const q of x) if (q !== p) room.send(q.id, { t: 'hit', k, by: p.name }); }
+  if (t === 'use') { sfx.use(); const w = POWERS[k].who; toast(p, k, `${p.name} used ${POWERS[k].name}`, w === 'others' || w === 'current' || k === 'swap' ? x.length ? `on ${x.length === G.players.length - 1 && x.length > 2 ? 'everyone else' : list(x.map(q => q.name))}` : 'but every shield held' : POWERS[k].text, 3600); for (const q of x) if (q !== p) room.send(q.id, { t: 'hit', k, by: p.name }); }
   if (t === 'blocked') { toast(p, 'shield', `${p.name}'s shield took it`); room.send(p.id, { t: 'note', m: 'Your shield blocked a hit' }); }
   if (t === 'refuse') room.send(p.id, { t: 'note', m: k });
+  if (t === 'late') { sfx.oob(); slam(p, 'Too slow!', 'that costs a stroke', 'shock', 1900); }
   if (t === 'armed') sfx.tick();
   if (t === 'boom') { sfx.boom(); R.boom(p.x, p.y + 0.3, p.z); const o = G.player(p.owner); burst(k.length ? 'Kaboom!' : 'Dud!', k.length ? `${o.name} got ${list(k.map(q => q.name))}` : 'nobody was close enough'); for (const q of k) room.send(q.id, { t: 'hit', k: 'bomb', by: o.name }); }
-  if (t === 'oob') { sfx.oob(); R.spark(x.x, -0.6, x.z, R.th.oob, 26, 5, 0.12); slam(p, OUT[G.level.set][Math.random() * 2 | 0], k ? 'plus one stroke' : 'not their fault, no penalty', k ? 'shock' : 'mad', 1900); }
+  if (t === 'oob') { sfx.oob(); R.spark(x.x, -0.6, x.z, R.th.oob, 26, 5, 0.12); slam(p, OUT[G.level.set][Math.random() * 2 | 0], k ? 'plus one stroke' : x.by.length ? `sent off by ${list(x.by.map(q => q.name))}` : 'no penalty', k ? 'shock' : 'mad', 1900); }
   if (t === 'done' && k === 'cup') { const c = G.world.cup, ace = x[1] === 'ace', d = p.strokes - G.level.par; sfx.cup(); R.confetti(c.x, c.y, c.z, p.color); if (ace) { R.confetti(c.x, c.y + 1, c.z, '#ffc531'); setTimeout(sfx.cup, 420); } slam(p, x[0] + (ace ? '!' : ''), ace ? 'one shot, no notes' : `${p.strokes} strokes`, d <= 0 ? 'happy' : d < 3 ? 'smug' : 'ok', ace ? 3600 : 2300, p.points[G.hi], ace); }
-  if (t === 'done' && k !== 'cup') slam(p, k === 'time' ? 'Out of time' : 'Picks up', k === 'time' ? 'no points for this one' : `${LIMIT} strokes is the limit`, 'sad', 2300);
+  if (t === 'done' && k !== 'cup') slam(p, 'Picks up', `${LIMIT} strokes is the limit`, 'sad', 2300);
   if (t === 'points' && !/^(Hole|Eagle|Bird|Par|Bogey|Double|Sunk)/.test(x)) plus(p, k, x);
   if (t === 'fx') {
     if (p.t === 'bumper') { sfx.bumper(); if (p.ref) p.ref.bump = 1; } else if (p.t === 'wall') { if (p.s > 1.5) sfx.wall(p.s); if (p.s > 6) R.spark(p.x, p.y, p.z, '#ffffff', 5, 2.5, 0.05, 0.35); }
@@ -49,13 +50,13 @@ function clearBig() { queue = []; busy = 0; $('#big').innerHTML = ''; $('#toast'
 function play() { if (busy || !queue.length) return; const [html, ms] = queue.shift(), token = busy = Math.random(); $('#big').innerHTML = html; setTimeout(() => { if (busy !== token) return; busy = 0; $('#big').innerHTML = ''; play(); }, ms); }
 function slam(p, h, sub, mood, ms, pts = 0, ace = false) { if (queue.length > 2) queue.shift(); queue.push([`<div id="slam" class="${ace ? 'ace' : ''}" style="--c:${p.color}"><div class="bg"></div>${head(p.animal, mood)}<div class="sub pen">${p.name}, ${sub}</div><h2 class="out">${h}${pts ? `<small>+${pts}</small>` : ''}</h2></div>`, ms]); play(); }
 function burst(h, sub) { const pts = Array.from({ length: 30 }, (_, i) => { const r = i % 2 ? 0.66 + (i % 3) * 0.05 : 1 - (i % 4) * 0.05, a = i / 30 * 6.283; return `${(200 + Math.cos(a) * 192 * r).toFixed(0)},${(110 + Math.sin(a) * 104 * r).toFixed(0)}`; }).join(' '); queue.unshift([`<div id="burst"><svg viewBox="0 0 400 220"><polygon points="${pts}" fill="#ff4f45" stroke="#1a1430" stroke-width="7" stroke-linejoin="round"/><polygon points="${pts}" fill="#ffd21f" stroke="none" transform="translate(56 31) scale(.72)"/></svg><h2 class="out">${h}<small class="pen">${sub}</small></h2></div>`, 1900]); busy = 0; play(); }
-function plus(p, n, why) { dirty = true; hud(); if ($('#hud').hidden) return; const r = $(`#list [data-p="${p.id}"]`); if (r) { const e = document.createElement('div'); e.className = 'plus out'; e.innerHTML = `+${n} <small>${why}</small>`; r.append(e); r.keep = e; setTimeout(() => e.remove(), 2200); } room.send(p.id, { t: 'pts', n, why }); }
+function plus(p, n, why) { dirty = true; hud(); if ($('#hud').hidden) return; const r = $(`#list [data-p="${p.id}"]`); if (r) { const old = r.keep?.isConnected ? r.keep : null, e = document.createElement('div'); e.n = n + (old?.n || 0); e.className = 'plus out'; e.innerHTML = `+${e.n} <small>${why}${old ? ' and more' : ''}</small>`; old?.remove(); r.append(e); r.keep = e; setTimeout(() => e.remove(), 2200); } room.send(p.id, { t: 'pts', n, why }); }
 let side = 0;
 function react(p, i) { const [w, m] = REACTIONS[i], y = [4, 36, 66][side % 3], l = side++ % 2; el('re pen' + (l ? ' l' : ''), `${head(p.animal, m)}<span>${w}</span>`, 2800, $('#react')).style.cssText = `top:${y}%;${l ? 'right:0' : 'left:0'}`; }
 
 function wrap(p) { // the hole in a few words, for the board
-  const by = {}; for (const [w, n] of p.bonus) { const k = w.replace(/^(Blasted|Bumped|Flung) .*/, '$1').replace(/^Sent .*/, 'Sent off'); by[k] = (by[k] || 0) + n; }
-  return Object.entries(by).map(([k, n]) => `${k} +${n}`).join(', ') || (p.result === 'time' ? 'Ran out of time' : p.result === 'away' ? 'Away' : 'Nothing this time');
+  const by = {}; for (const [w, n] of p.bonus) { const k = w.replace(/^(Blasted|Bumped|Flung|Hurried) .*/, '$1').replace(/^Sent .*/, 'Sent off'); by[k] = (by[k] || 0) + n; }
+  return Object.entries(by).map(([k, n]) => `${k} +${n}`).join(', ') || (p.result === 'away' ? 'Away' : 'Nothing this time');
 }
 function board() {
   const r = G.ranking(), n = G.hi + 1, H = G.holes, two = r.length > 6, best = Math.max(...G.players.map(p => p.points[G.hi] || 0)); clearBig();
@@ -81,14 +82,13 @@ function lobby() {
   for (const b of $('#sets').children) b.onclick = () => setCourse(b.dataset.c === 'all' ? 'all' : +b.dataset.c);
   const k = G.active.length; $('#go').disabled = !k; $('#go').textContent = k ? k === 1 ? 'Tee off alone' : `Tee off with ${k}` : 'Waiting for players';
 }
-const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function hud() {
   const L = G.level; if (!L) return;
   $('#sign').innerHTML = `<div class="ropes"><i></i><i></i></div><div class="plank"><h2>${L.name}</h2><p class="pen">hole ${G.hi + 1} of ${G.holes.length}, par ${L.par}</p></div>`;
   const box = $('#list'), keep = new Map([...box.children].map(r => [r.dataset.p, r.keep?.isConnected ? r.keep : null])); box.className = G.players.length > 6 ? 'many' : '';
-  box.innerHTML = G.players.map(p => `<div class="pl ${p === G.cur ? 'on' : ''} ${p.connected ? '' : 'off'} ${p.done ? 'fin' : ''}" data-p="${p.id}" style="--c:${p.color}">${head(p.animal, p === G.cur ? 'ok' : p.pending.stun || p.pending.power || p.pending.ice || p.pending.size ? 'shock' : 'ok')}<b class="out">${p.name}</b><em class="out">${G.total(p)}</em></div>`).join('');
+  box.innerHTML = G.players.map(p => `<div class="pl ${p === G.cur ? 'on' : ''} ${p.connected ? '' : 'off'} ${p.done ? 'fin' : ''}" data-p="${p.id}" style="--c:${p.color}">${head(p.animal, p === G.cur ? 'ok' : p.pending.stun || p.pending.power || p.pending.ice || p.pending.size || p.pending.rush ? 'shock' : 'ok')}<b class="out">${p.name}</b><em class="out">${G.total(p)}</em></div>`).join('');
   for (const r of box.children) { const e = keep.get(r.dataset.p); if (e) { r.append(e); r.keep = e; } }
-  const c = G.cur, T = $('#turn'); T.hidden = !c || G.phase === 'intro' || c.done; if (!c) return;
+  const c = G.cur, T = $('#turn'); T.hidden = !c || G.phase === 'intro' || c.done || G.phase === 'wait' && c.connected; if (!c) return;
   T.querySelector('h2').textContent = c.connected ? G.phase === 'roll' ? '' : `${c.name}, you're up!` : `Waiting for ${c.name}`;
   $('#fx').innerHTML = Object.keys({ ...c.pending, ...c.ball.fx }).filter(k => c.pending[k] || c.ball.fx[k]).map(k => `<span class="tagp" style="background:${POWERS[k].color}">${icon(k, 18)}${POWERS[k].name}</span>`).join('');
 }
@@ -135,7 +135,8 @@ export function step(dt) {
   if (tick > 0.5) { tick = 0; broadcast(false); }
   if (G.cur && !$('#hud').hidden) {
     const c = G.cur, aim = G.phase === 'aim', v = aim ? c.pending.power ? 1 : G.aimPull : 0; $('#bar').firstChild.style.transform = `scaleX(${v})`; $('#bar').classList.toggle('show', v > 0);
-    const s = aim ? `${c.pending.power ? `stuck at ${FORCED * 100}% power, ` : ''}stroke ${c.strokes + 1} of ${LIMIT}, ${fmt(Math.max(0, c.clock))} left` : ''; if (s !== shown.s) $('#turn').querySelector('p').textContent = shown.s = s;
+    const s = aim ? `${c.pending.power ? `stuck at ${FORCED * 100}% power, ` : ''}stroke ${c.strokes + 1} of ${LIMIT}, ${Math.max(0, Math.ceil(c.clock))} seconds left` : ''; const n = aim && G.canShoot && c.clock <= 5 ? Math.ceil(c.clock) : 0; if (n !== shown.n) { shown.n = n; $('#count').textContent = n || ''; if (n) sfx.tick(); }
+    if (s !== shown.s) $('#turn').querySelector('p').textContent = shown.s = s;
   }
 }
 function loop(n) { if (!window.__stop && !document.hidden) R.pace(n - last); if (!window.__stop) step(Math.min(0.1, (n - last) / 1000)); last = n; requestAnimationFrame(loop); }

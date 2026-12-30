@@ -8,7 +8,8 @@ export const POWERS = {
   magnet: { name: 'Magnet Cup', who: 'me', color: '#ff5a5a', text: 'On your next shot, the hole pulls your ball in.', solo: true },
   ice: { name: 'Ice Rink', who: 'others', color: '#7ff0ff', text: 'Everyone else slides on ice on their next shot.', solo: false },
   swap: { name: 'Swap', who: 'course', color: '#59e08c', text: 'Trade places with a random player.', solo: false },
-  bomb: { name: 'Bomb', who: 'me', color: '#ff9b9b', text: 'Take your shot. When your ball stops, it blows up and blasts nearby players back.', solo: false },
+  bomb: { name: 'Bomb', who: 'me', color: '#ff9b9b', text: 'Take your shot. When your ball stops or drops in the hole, it blows up and blasts nearby players back.', solo: false },
+  rush: { name: 'Hurry Up', who: 'current', color: '#ffa8dc', text: 'Cuts the player who is aiming down to 5 seconds.', solo: false },
   shield: { name: 'Shield', who: 'me', color: '#ffd166', text: 'Blocks the next power-up used against you.', solo: false },
 };
 // simple 24x24 line icons
@@ -22,6 +23,7 @@ export const ICONS = {
   ice: '<path d="M12 2v20M3.3 7l17.4 10M20.7 7 3.3 17M9.5 3.5 12 6l2.5-2.5M9.5 20.5 12 18l2.5 2.5"/>',
   swap: '<path d="M4 8h14l-4-4M20 16H6l4 4"/>',
   bomb: '<circle cx="10" cy="14" r="7"/><path d="m15 9 2.5-2.5M17 4l1 2.5L20.5 7M21 3l-1 1"/>',
+  rush: '<circle cx="12" cy="14" r="7.5"/><path d="M12 10v4l2.5 2M9.5 2.5h5M12 2.5v4M18.5 6.5l1.5 1.5"/>',
   shield: '<path d="M12 2.5 4.5 5.5V11c0 5 3.2 8.5 7.5 10.5 4.3-2 7.5-5.5 7.5-10.5V5.5z"/>',
 };
 export const icon = (k, s = 24) => `<svg class="ico" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;

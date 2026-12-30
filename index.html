@@ -31,7 +31,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 .pl.on b::after{display:none!important}.pl.on{height:5.7em;padding-left:2.2em;z-index:1}.pl.on::before{content:"";position:absolute;inset:.15em 0;background:var(--c);clip-path:polygon(0 6%,97% 0,100% 90%,0 100%);z-index:-1}.pl.on .head{width:6.2em!important;margin:-.7em 0 0 -.5em}.pl.on b{font-size:2.3em}.pl.on em{font-size:3em}
 .many .pl{height:2.62em}.many .pl .head{width:2.6em!important}.many .pl b{font-size:1.35em}.many .pl em{font-size:1.5em}.many .pl.on{height:4.4em}.many .pl.on .head{width:4.8em!important}.many .pl.on b{font-size:1.9em}.many .pl.on em{font-size:2.4em}
 .plus{position:absolute;left:100%;top:50%;font-size:1.7em;white-space:nowrap;animation:plus 2.2s forwards;padding-left:.4em}.plus small{font-family:"Gochi Hand";font-size:.8em;margin-left:.3em}@keyframes plus{0%{transform:translate(-2em,-50%) scale(.4);opacity:0}12%{transform:translate(0,-50%) scale(1.15);opacity:1}20%,80%{transform:translate(0,-50%);opacity:1}100%{transform:translate(0,-120%);opacity:0}}
-#turn{position:absolute;left:50%;bottom:1.3em;transform:translateX(-50%) rotate(-1.4deg);text-align:center;white-space:nowrap}#turn h2{font-size:2.9em}#turn p{font-size:1.75em;margin-top:.15em}
+#turn{position:absolute;left:50%;bottom:1.3em;transform:translateX(-50%) rotate(-1.4deg);text-align:center;white-space:nowrap}#turn h2{font-size:2.9em}#count{position:absolute;left:100%;bottom:-.02em;margin-left:.22em;font-size:9em;line-height:.95;color:#ff4f45}#count:empty{display:none}#turn p{font-size:1.75em;margin-top:.15em}
 #bar{height:1.25em;width:20em;margin:.5em auto 0;border:.2em solid var(--ink);background:var(--paper);border-radius:.4em .6em .35em .55em;overflow:hidden;visibility:hidden}#bar.show{visibility:visible}#bar i{display:block;height:100%;transform-origin:0 50%;transform:scaleX(0);background:linear-gradient(90deg,#35c759,#ffd21f 50%,#ff4f45)}
 #fx{display:flex;gap:.4em;justify-content:center;margin-bottom:.35em}.tagp{display:flex;align-items:center;gap:.3em;padding:.15em .7em .15em .4em;border:.16em solid var(--ink);border-radius:.35em .5em .3em .55em;font-size:1.15em}
 #full{position:absolute;right:1.3em;bottom:1.1em;width:2.9em;height:2.9em;display:grid;place-items:center;background:var(--paper);border:.18em solid var(--ink);border-radius:.5em .7em .45em .65em}
@@ -71,7 +71,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 </div>
 <div class="layer" id="hud" hidden>
   <div id="sign"></div><div id="join"></div><div id="list"></div>
-  <div id="turn"><div id="fx"></div><h2 class="out"></h2><p class="out pen"></p><div id="bar"><i></i></div></div>
+  <div id="turn"><div id="count" class="out" aria-hidden="true"></div><div id="fx"></div><h2 class="out"></h2><p class="out pen"></p><div id="bar"><i></i></div></div>
   <button id="full" aria-label="Full screen"><svg width="60%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
 </div>
 <div class="layer" id="board" hidden></div>

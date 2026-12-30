@@ -27,7 +27,7 @@ function onMessage(m) {
   if (m.t === 'state') { S = m; draw(); } if (m.t === 'buzz') buzz(m.ms);
   if (m.t === 'full') { net.stop(); $('#msg').textContent = 'This game already has 12 players.'; $('#jb').disabled = false; }
   if (m.t === 'got') { buzz([40, 40, 40]); note(m.k, `You got ${POWERS[m.k].name}`, POWERS[m.k].text, 4000); }
-  if (m.t === 'hit') { buzz([90, 50, 90]); note(m.k, `${m.by} used ${POWERS[m.k].name}`, { stun: 'Your aim wobbles next shot.', size: 'Your ball is giant next shot.', ice: 'You slide like ice next shot.', power: 'Your next shot is locked at 200% power. You can only aim.', swap: 'You traded places.', bomb: 'You got blasted.' }[m.k] || ''); }
+  if (m.t === 'hit') { buzz([90, 50, 90]); note(m.k, `${m.by} used ${POWERS[m.k].name}`, { stun: 'Your aim wobbles next shot.', size: 'Your ball is giant next shot.', ice: 'You slide like ice next shot.', power: 'Your next shot is locked at 200% power. You can only aim.', rush: 'You have 5 seconds. Shoot!', swap: 'You traded places.', bomb: 'You got blasted.' }[m.k] || ''); }
   if (m.t === 'pts') { buzz(40); note(null, `+${m.n} points`, m.why, 2200); }
   if (m.t === 'note') note(null, m.m, '', 2400);
 }
@@ -36,7 +36,7 @@ $('#say').innerHTML = REACTIONS.map(([w], i) => `<button data-i="${i}">${w}</but
 for (const b of $('#say').children) b.onclick = () => { net.send({ t: 'react', i: +b.dataset.i }); buzz(15); for (const q of $('#say').children) q.disabled = true; $('#say').style.opacity = 0.5; setTimeout(() => { for (const q of $('#say').children) q.disabled = false; $('#say').style.opacity = 1; }, 1250); };
 function draw() {
   $('#join').hidden = true; $('#play').hidden = false; const { me, hole, phase } = S, mine = S.turn && phase === 'aim' && S.can, lob = phase === 'lobby';
-  $('#top').innerHTML = `${head(me.animal, mine ? 'happy' : me.fx.some(k => ['stun', 'power', 'ice', 'size'].includes(k)) ? 'shock' : 'ok', '62px')}<div><h2 class="out" id="hn">${lob ? me.name : hole.name}</h2><p class="out pen" id="hs">${lob ? 'you\'re in!' : `hole ${hole.n} of ${hole.of}, par ${hole.par}`}</p></div>` + (lob ? '' : `<div id="st"><b class="out">${me.pts}</b><p class="out pen">${phase === 'final' ? 'points' : `${S.turn && phase === 'aim' ? `stroke ${me.strokes + 1}` : `${me.strokes} stroke${me.strokes === 1 ? '' : 's'}`}, ${Math.floor(me.clock / 60)}:${String(me.clock % 60).padStart(2, '0')}`}</p></div>`);
+  $('#top').innerHTML = `${head(me.animal, mine ? 'happy' : me.fx.some(k => ['stun', 'power', 'ice', 'size', 'rush'].includes(k)) ? 'shock' : 'ok', '62px')}<div><h2 class="out" id="hn">${lob ? me.name : hole.name}</h2><p class="out pen" id="hs">${lob ? 'you\'re in!' : `hole ${hole.n} of ${hole.of}, par ${hole.par}`}</p></div>` + (lob ? '' : `<div id="st"><b class="out">${me.pts}</b><p class="out pen">${phase === 'final' ? 'points' : `${S.turn && phase === 'aim' ? `stroke ${me.strokes + 1}` : `${me.strokes} stroke${me.strokes === 1 ? '' : 's'}`}${S.turn && phase === 'aim' ? `, <span class="${me.clock <= 5 ? 'hot' : ''}">${me.clock} s</span>` : ''}`}</p></div>`);
   $('#fx').innerHTML = [...me.fx, ...(me.shield ? ['shield'] : [])].map(k => `<span class="tagp" style="background:${POWERS[k].color}">${icon(k, 18)}${POWERS[k].name}</span>`).join('');
   $('#pad').hidden = !mine; $('#watch').hidden = mine; $('#say').hidden = mine; $('#knob').style.fill = me.color; if (!mine) reset(false); else if (!from) paint();
   const game = ['aim', 'roll', 'intro', 'wait'].includes(phase); $('#pow').hidden = !game;

@@ -26,6 +26,7 @@ input{display:block;width:100%;margin-top:4px;background:#fff;border:4px solid v
 @media (max-width:350px){.slot{font-size:10.5px}#pow{gap:5px}#join h1{font-size:38px}}
 @media (orientation:landscape) and (max-height:560px){#play{display:grid;grid-template-columns:1fr 1.2fr;grid-template-rows:auto auto 1fr auto;gap:9px}#top{grid-column:1}#fx{grid-column:1}#mid{grid-column:2;grid-row:1/5}#say{grid-column:1;grid-row:3;align-self:end}#pow{grid-column:1;grid-row:4}.slot{min-height:64px}}
 @media(max-width:360px){#top{gap:6px}#top b,#top h1{font-size:19px!important}#top small,#top .pen{font-size:15px!important}}
+.hot{display:inline-block;background:#ff4f45;border:3px solid var(--ink);border-radius:7px 10px 6px 11px;padding:0 7px}
 </style></head><body>
 <main id="join"><div class="plank"><h1>Pocket Putt</h1></div><form id="f"><label>Room code<input id="ic" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label><label>Your name<input id="in" maxlength="12" autocomplete="nickname" required></label><button class="btn" id="jb">Let me in</button><p id="msg" class="pen" role="status"></p></form></main>
 <main id="play" hidden>

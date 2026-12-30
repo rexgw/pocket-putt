@@ -8,13 +8,13 @@ Party mini golf. The 3D course runs on a TV or laptop, and up to 12 people putt 
 
 **Controls:** pull back anywhere on the pad like a slingshot. The direction aims, the length sets the power, and letting go putts. Tap a held power-up to use it, on anyone's turn.
 
-**Rules:** turn-based, and the most points wins. Each player gets 12 strokes and 2 minutes of aiming time per hole. Going off the course costs one stroke.
+**Rules:** turn-based, and the most points wins. Each player gets 12 strokes and 30 seconds to aim each stroke. Running out of time costs a stroke and the turn. Going off the course on your own shot costs one stroke; being knocked off by someone else costs nothing.
 
 | Finish | Points | | Trouble | Points |
 |---|---|---|---|---|
-| Hole in one | 500 | | Bomb or tornado hits a rival | 50 each |
-| Eagle | 400 | | A rival you handicapped goes off the course | 50 |
-| Birdie | 300 | | Bumping a rival's ball | 25 |
+| Hole in one | 500 | | Your bomb, tornado or ball hits a rival | 50 each |
+| Eagle | 400 | | Your attack sends a rival off the course | 100 in total |
+| Birdie | 300 | | A rival runs out of time after your Hurry Up | 50 |
 | Par | 200 | | | |
 | Bogey | 150 | | | |
 | Double bogey | 100 | | | |
