@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { head } from './animals.js';
 import { BLAST, FUSE } from './game.js';
 import { STEP, WALL, corners, DIRS, CUP_R } from './physics.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
@@ -206,16 +207,16 @@ export class Renderer {
   spark(x, y, z, color, n = 10, sp = 3, size = 0.08, life = 0.7, g = 7) { for (let i = 0; i < n && this.parts.length < 400; i++) { const a = Math.random() * 6.28, u = Math.random(); this.parts.push({ x, y, z, vx: Math.cos(a) * sp * Math.sqrt(1 - u * u) * (0.4 + Math.random() * 0.6), vy: u * sp, vz: Math.sin(a) * sp * Math.sqrt(1 - u * u) * (0.4 + Math.random() * 0.6), c: col(color), s: size * (0.6 + Math.random() * 0.8), l: life * (0.6 + Math.random() * 0.4), m: life, g }); } }
   confetti(x, y, z, color) { for (const c of [color, '#ffc531', '#ffffff']) this.spark(x, y + 0.2, z, c, 26, 7, 0.09, 1.5, 9); }
   boom(x, y, z) { this.spark(x, y, z, '#ff9d2e', 40, 9, 0.17, 0.8, 6); this.spark(x, y, z, '#4b4450', 24, 5, 0.28, 1.1, 1); this.shake = 1; }
-  label(p) {
-    const t = canvasTex(256, 64, (g, w, h) => { g.font = '34px "Lilita One", sans-serif'; const tw = Math.min(w - 8, g.measureText(p.name).width + 34); g.fillStyle = '#0b1a3dd9'; g.beginPath(); g.roundRect((w - tw) / 2, 8, tw, 48, 24); g.fill(); g.fillStyle = p.color; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(p.name, w / 2, 34, w - 30); });
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true, toneMapped: false })); s.scale.set(2, 0.5, 1); s.renderOrder = 9; return s;
+  label(p) { // character sticker over an outlined name
+    const t = canvasTex(256, 176, g => { const go = img => { g.clearRect(0, 0, 256, 176); if (img) g.drawImage(img, 74, 0, 108, 119); g.font = '40px "Lilita One", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 13; g.strokeStyle = '#1a1430'; g.strokeText(p.name, 128, 146, 236); g.fillStyle = '#fff'; g.fillText(p.name, 128, 146, 236); }; go(); const im = new Image(); im.onload = () => { go(im); t.needsUpdate = true; }; im.src = 'data:image/svg+xml,' + encodeURIComponent(head(p.animal, 'ok').replace('style="width:1em;height:auto"', 'width="240" height="264"')); });
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true, toneMapped: false })); s.scale.set(1.75, 1.2, 1); s.center.set(0.5, 0.1); s.renderOrder = 9; return s;
   }
   ball(p) {
-    let o = this.balls.get(p.id); if (o && o.name === p.name) return o; if (o) this.g.remove(o.m, o.tag, o.sh, o.stars);
+    let o = this.balls.get(p.id); if (o && o.name === p.name + p.animal) return o; if (o) this.g.remove(o.m, o.tag, o.sh, o.stars);
     const skin = { paint: paint(p.color, { roughness: 0.22, metalness: 0.05, transparent: true }), White: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.3, vertexColors: true, transparent: true }) }, m = piece('ball', skin);
     const sh = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0.25, depthWrite: false }));
     const stars = new THREE.Group(); for (let i = 0; i < 4; i++) { const s = new THREE.Mesh(new THREE.OctahedronGeometry(0.1), new THREE.MeshBasicMaterial({ color: '#ffe14d' })); s.position.set(Math.cos(i * 1.571) * 0.42, 0, Math.sin(i * 1.571) * 0.42); stars.add(s); }
-    o = { m, skin, sh, stars, tag: this.label(p), name: p.name, last: null, sink: 0, tr: 0 }; this.balls.set(p.id, o); this.g.add(m, sh, stars, o.tag); return o;
+    o = { m, skin, sh, stars, tag: this.label(p), name: p.name + p.animal, last: null, sink: 0, tr: 0 }; this.balls.set(p.id, o); this.g.add(m, sh, stars, o.tag); return o;
   }
   drawBalls(G, dt) {
     const ax = new THREE.Vector3(), q = new THREE.Quaternion();
@@ -227,7 +228,7 @@ export class Renderer {
       if (o.last) { const dx = x - o.last[0], dz = z - o.last[2], d = Math.hypot(dx, dz); if (d > 1e-5 && d < 2) { ax.set(dz / d, 0, -dx / d); q.setFromAxisAngle(ax, d / b.r); o.m.quaternion.premultiply(q); } }
       o.last = [x, y, z]; o.m.position.set(x, y - (b.holed ? o.sink * 1.6 : 0), z); if (b.holed) { o.m.position.x += (this.world.cup.x - x) * Math.min(1, o.sink * 5); o.m.position.z += (this.world.cup.z - z) * Math.min(1, o.sink * 5); }
       o.m.scale.setScalar(b.r); o.skin.paint.opacity = o.skin.White.opacity = b.fx.ghost || p.pending.ghost ? 0.38 : 1; o.sh.position.copy(o.m.position); o.sh.scale.setScalar(b.r * 1.5 + Math.sin(this.t * 4) * 0.02);
-      o.stars.position.set(x, y + b.r + 0.35, z); o.stars.rotation.y = this.t * 4; o.tag.position.set(x, y + b.r + 0.55, z);
+      o.stars.position.set(x, y + b.r + 0.35, z); o.stars.rotation.y = this.t * 4; o.tag.position.set(x, y + b.r + 0.12, z);
       if ((b.fx.bomb || p.pending.bomb) && Math.random() < dt * 22) this.spark(x, y + b.r, z, '#ffb02e', 1, 1.4, 0.045, 0.35); // lit fuse
       const sp = Math.hypot(...b.v); o.tr += dt * sp; if (sp > 5 && o.tr > 0.35) { o.tr = 0; this.spark(x, y, z, b.fx.ice ? '#9ff3ff' : b.fx.power ? '#ff8a3d' : p.color, 1, 0.3, b.r * 0.45, 0.5, 0); }
     }

@@ -3,7 +3,7 @@ import { Game } from '../js/game.js'; import { World, MAX_SPEED } from '../js/ph
 // full tours with 1..8 random players using every power-up, checking invariants
 const used = {}, count = {};
 for (let m = 0; m < 6; m++) {
-  const n = [1, 2, 3, 4, 6, 8][m]; const G = new Game((t, p, k) => { count[t] = (count[t] || 0) + 1; if (t === 'use') used[k] = (used[k] || 0) + 1; });
+  const n = [1, 2, 4, 6, 8, 12][m]; const G = new Game((t, p, k) => { count[t] = (count[t] || 0) + 1; if (t === 'use') used[k] = (used[k] || 0) + 1; });
   for (let i = 0; i < n; i++) G.join('p' + i, 'P' + i); G.start('all'); let sim = 0, turnT = 0, lastCur, maxTurn = 0;
   while (G.phase !== 'final') {
     G.update(1 / 30); sim += 1 / 30; if (sim > 60 * 60 * 6) throw Error('match never ends at hole ' + G.hi + G.phase);
@@ -15,7 +15,7 @@ for (let m = 0; m < 6; m++) {
     if (n > 3 && Math.random() < 0.0005) { const p = G.players[1]; p.connected ? G.leave(p.id) : G.join(p.id, p.name); }
     for (const p of G.players) if (p.ball.p.some(Number.isNaN)) throw Error('NaN');
   }
-  for (const p of G.players) if (p.scores.length !== G.holes.length || p.scores.some(s => !(s >= 1 && s <= 12))) throw Error('bad score ' + p.scores);
+  for (const p of G.players) if (p.scores.length !== G.holes.length || p.scores.some(s => !(s >= 1 && s <= 12)) || p.points.length !== G.holes.length || p.points.some(v => !(v >= 0))) throw Error('bad score ' + p.scores);
   console.log(n, 'players', (sim / 60).toFixed(0) + ' min', 'longest gap', maxTurn.toFixed(0) + 's', G.ranking().map(p => p.name + ':' + G.total(p)).join(' '));
 }
 console.log(used, count);
@@ -57,4 +57,12 @@ console.log(used, count);
     if (out) { lost++; continue; } const d = Math.hypot(b.p[0] - t.x, b.p[2] - t.z); n++; gain += d - d0; if (d < d0 - 0.1) worse++;
   }
   console.log(`blast: ${n} trials, average push ${(gain / n / 2).toFixed(1)} tiles, ended closer ${worse}, knocked off the course ${lost}`); if (worse > n * 0.05) throw Error('blasts bounce back');
+}
+{ // points: finishing pays by par, sabotage pays whoever caused it, most points wins
+  const G = new Game(); for (let i = 0; i < 13; i++) { const p = G.join('p' + i, 'P' + i); if (!!p !== i < 12) throw Error('player limit'); }
+  if (new Set(G.players.map(p => p.animal)).size !== 12 || new Set(G.players.map(p => p.color)).size !== 12) throw Error('characters repeat');
+  G.start(0); while (!G.canShoot) G.update(1 / 60); const [a, b] = G.players; G.world.place(b.ball, 1, 0, 3);
+  G.level.par === 2 || (() => { throw Error('par'); })(); a.strokes = 1; G.finish(a, 'cup'); if (G.total(a) !== 500) throw Error('ace'); a.points = []; a.strokes = 2; G.finish(a, 'cup'); if (G.total(a) !== 200) throw Error('par points'); a.points = []; a.strokes = 9; G.finish(a, 'cup'); if (G.total(a) !== 50) throw Error('sunk');
+  G.explode({ x: 0.5, y: 0, z: 3, owner: 'p0' }); if (G.total(a) !== 100) throw Error('sabotage ' + G.total(a)); if (G.ranking()[0] !== a) throw Error('ranking');
+  console.log('points ok');
 }

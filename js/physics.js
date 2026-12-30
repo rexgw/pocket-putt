@@ -343,7 +343,7 @@ export class World {
     if (T.shielded?.(b.id)) return;
     const a = this.rand() * 6.283, s = 4 + this.rand() * 5;
     b.v = [Math.cos(a) * s, 6.5, Math.sin(a) * s]; b.asleep = false; b.still = 0;
-    this.events.push({ t: 'fling', id: b.id, x: b.p[0], y: b.p[1], z: b.p[2] });
+    this.events.push({ t: 'fling', id: b.id, owner: T.owner, x: b.p[0], y: b.p[1], z: b.p[2] });
   }
   rand() { return Math.random(); }
   pairs() {
@@ -357,7 +357,7 @@ export class World {
       let vn = 0;
       for (let k = 0; k < 3; k++) { a.p[k] -= n[k] * (rr - l) * mb / tot; b.p[k] += n[k] * (rr - l) * ma / tot; vn += (b.v[k] - a.v[k]) * n[k]; }
       a.asleep = b.asleep = false; a.still = b.still = 0;
-      if (vn < 0) { const J = -1.92 * vn * ma * mb / tot; for (let k = 0; k < 3; k++) { a.v[k] -= J / ma * n[k]; b.v[k] += J / mb * n[k]; } if (vn < -0.6) this.events.push({ t: 'clack', s: -vn, x: a.p[0], y: a.p[1], z: a.p[2] }); }
+      if (vn < 0) { const J = -1.92 * vn * ma * mb / tot; for (let k = 0; k < 3; k++) { a.v[k] -= J / ma * n[k]; b.v[k] += J / mb * n[k]; } if (vn < -0.6) this.events.push({ t: 'clack', ids: [a.id, b.id], s: -vn, x: a.p[0], y: a.p[1], z: a.p[2] }); }
     }
   }
 }

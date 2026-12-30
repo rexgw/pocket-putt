@@ -3,9 +3,14 @@ import { World, MAX_SPEED, R0, R_BIG, DT } from './physics.js';
 import { LEVELS } from './levels.js';
 import { POWERS } from './powers.js';
 
-export const COLORS = ['#ff5a4f', '#3fa7ff', '#ffd23f', '#58d66a', '#c77dff', '#ff9f1c', '#2de2e6', '#ff8fd0'];
+import { ANIMALS } from './animals.js';
+// ---- points. Most points wins; ties go to whoever took fewer strokes.
+export const POINTS = { ace: 500, eagle: 400, birdie: 300, par: 200, bogey: 150, double: 100, sunk: 50, sabotage: 50, bump: 25, missed: 100 };
+export function finishWord(strokes, par) {
+  const d = strokes - par; return strokes === 1 ? ['Hole in one', 'ace'] : d <= -2 ? ['Eagle', 'eagle'] : d === -1 ? ['Birdie', 'birdie'] : d === 0 ? ['Par', 'par'] : d === 1 ? ['Bogey', 'bogey'] : d === 2 ? ['Double bogey', 'double'] : ['Sunk it', 'sunk'];
+}
 export const FORCED = 2, FUSE = 1.6, BLAST = 4; // Power Shot multiple, bomb fuse in seconds, blast radius (a tile is 2)
-export const LIMIT = 12, CLOCK = 120, MAX_HELD = 5, MAX_PLAYERS = 8;
+export const LIMIT = 12, CLOCK = 120, MAX_HELD = 5, MAX_PLAYERS = 12;
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
 export class Game {
@@ -22,32 +27,35 @@ export class Game {
     name = String(name || '').replace(/[<>&"']/g, '').trim().slice(0, 12) || 'Player';
     if (p) { p.connected = true; p.away = 0; p.name = name; this.on('players'); return p; }
     if (this.players.length >= MAX_PLAYERS) return null;
-    const color = COLORS.find(c => !this.players.some(q => q.color === c));
-    p = { id, name, color, connected: true, away: 0, scores: [], held: [], pending: {}, strokes: 0, done: false, clock: CLOCK, shield: false };
-    if (this.phase !== 'lobby') { // late joiner: missed holes count as par + 2
+    const a = pick(ANIMALS.filter(a => !this.players.some(q => q.animal === a.id)));
+    p = { id, name, animal: a.id, color: a.color, points: [], bonus: [], connected: true, away: 0, scores: [], held: [], pending: {}, strokes: 0, done: false, clock: CLOCK, shield: false };
+    if (this.phase !== 'lobby') { // late joiner: missed holes count as par + 2 and pay like a double bogey
+      p.points = this.holes.slice(0, this.hi).map(() => POINTS.missed);
       p.scores = this.holes.slice(0, this.hi).map(h => h.par + 2);
       if (this.world) p.ball = this.world.addBall(id);
-      if (this.phase === 'holeEnd') { p.scores[this.hi] = this.level.par + 2; p.done = true; }
+      if (this.phase === 'holeEnd') { p.scores[this.hi] = this.level.par + 2; p.points[this.hi] = POINTS.missed; p.done = true; }
     }
     this.players.push(p); this.on('players'); return p;
   }
   leave(id) { const p = this.player(id); if (!p) return; p.connected = false; if (this.phase === 'lobby') this.players = this.players.filter(q => q !== p); this.on('players'); }
+  choose(id, a) { const p = this.player(id), n = ANIMALS.find(q => q.id === a); if (!p || !n || this.phase !== 'lobby' || this.players.some(q => q !== p && q.animal === a)) return; p.animal = n.id; p.color = n.color; this.on('players'); }
+  award(p, n, why) { if (!p) return; p.points[this.hi] = (p.points[this.hi] || 0) + n; p.bonus.push([why, n]); this.on('points', p, n, why); }
   leader() { return this.active[0]; }
 
   start(course) {
     if (!this.active.length) return false;
     this.players = this.active.slice();
     this.course = course; this.holes = LEVELS.filter(l => course === 'all' || l.set === course); this.hi = 0;
-    for (const p of this.players) { p.scores = []; p.held = []; p.shield = false; }
+    for (const p of this.players) { p.scores = []; p.points = []; p.held = []; p.shield = false; }
     this.startHole(); return true;
   }
   startHole() {
     const w = this.world = new World(this.level); this.bombs = [];
-    for (const p of this.players) Object.assign(p, { strokes: 0, done: false, pending: {}, clock: CLOCK, ball: w.addBall(p.id), result: null, away: 0 });
+    for (const p of this.players) Object.assign(p, { bonus: [], strokes: 0, done: false, pending: {}, clock: CLOCK, ball: w.addBall(p.id), result: null, away: 0 });
     const k = this.hi % this.players.length; this.order = [...this.players.slice(k), ...this.players.slice(0, k)].map(p => p.id);
     this.cur = null; this.phase = 'intro'; this.time = 0; this.on('hole');
   }
-  toLobby() { this.phase = 'lobby'; this.world = null; this.cur = null; this.players = this.active.slice(); for (const p of this.players) { p.held = []; p.scores = []; } this.on('lobby'); }
+  toLobby() { this.phase = 'lobby'; this.world = null; this.cur = null; this.players = this.active.slice(); for (const p of this.players) { p.held = []; p.scores = []; p.points = []; } this.on('lobby'); }
 
   nextTurn() {
     const w = this.world;
@@ -90,7 +98,7 @@ export class Game {
     b.fx = p.pending; p.pending = {}; p.strokes++;
     for (const q of w.balls) q.flung = false;
     w.launch(b, this.aimYawFrom(b.fx), speed);
-    this.phase = 'roll'; this.time = 0; this.pull = 0; this.on('shot', p, pow); return true;
+    this.phase = 'roll'; this.time = 0; this.pull = 0; this.bumped = new Set(); this.on('shot', p, pow); return true;
   }
   aimYawFrom(fx) { const t = this.now || 0; return this.yaw + (fx.stun ? 0.34 * Math.sin(t * 2.3) + 0.17 * Math.sin(t * 4.1 + 1) : 0); }
 
@@ -115,7 +123,7 @@ export class Game {
     if (['stun', 'size', 'ice', 'power'].includes(k) && !others.length) return no('Nobody left to use it on');
     if (k === 'shield' && p.shield) return no('Your shield is already up');
     const hit = [];
-    if (['stun', 'size', 'ice', 'power'].includes(k)) for (const q of others) if (!this.blocked(q)) { q.pending[k] = true; hit.push(q); }
+    if (['stun', 'size', 'ice', 'power'].includes(k)) for (const q of others) if (!this.blocked(q)) { q.pending[k] = id; hit.push(q); } // remembers who did it
     if (k === 'ghost' || k === 'magnet') p.pending[k] = true;
     if (k === 'shield') p.shield = true;
     if (k === 'tornado') {
@@ -143,17 +151,18 @@ export class Game {
       const dx = b.p[0] - B.x, dz = b.p[2] - B.z, d = Math.hypot(dx, dz) || 0.01; if (d > BLAST || Math.abs(b.p[1] - B.y) > 1.5 || this.blocked(p)) continue;
       const s = 11 * (1 - 0.65 * d / BLAST); hit.push(p); b.v = [dx / d * s, 1.8, dz / d * s]; b.asleep = false; b.still = 0; b.blasted = true;
     }
-    this.on('boom', B, hit);
+    this.on('boom', B, hit); for (const q of hit) this.award(this.player(B.owner), POINTS.sabotage, 'Blasted ' + q.name);
   }
 
-  finish(p, result) { p.done = true; p.result = result; if (result !== 'cup') { p.strokes = LIMIT; p.ball.inPlay = false; } p.pending = {}; this.on('done', p, result); }
+  finish(p, result) { p.done = true; p.result = result; if (result !== 'cup') { p.strokes = LIMIT; p.ball.inPlay = false; } p.pending = {}; let w = null; if (result === 'cup') { w = finishWord(p.strokes, this.level.par); this.award(p, POINTS[w[1]], w[0]); } this.on('done', p, result, w); }
   endHole() {
-    for (const p of this.players) p.scores[this.hi] = Math.min(LIMIT, p.strokes);
+    for (const p of this.players) { p.scores[this.hi] = Math.min(LIMIT, p.strokes); p.points[this.hi] ||= 0; }
     this.phase = 'holeEnd'; this.time = 0; this.cur = null; this.on('holeEnd');
   }
   next() { if (this.phase !== 'holeEnd') return; if (++this.hi >= this.holes.length) { this.hi--; this.phase = 'final'; this.on('final'); } else this.startHole(); }
-  total(p) { return p.scores.reduce((a, b) => a + (b || 0), 0); }
-  ranking() { return this.players.slice().sort((a, b) => this.total(a) - this.total(b)); }
+  total(p) { return p.points.reduce((a, b) => a + (b || 0), 0); }
+  strokesOf(p) { return p.scores.reduce((a, b) => a + (b || 0), 0); }
+  ranking() { return this.players.slice().sort((a, b) => this.total(b) - this.total(a) || this.strokesOf(a) - this.strokesOf(b)); }
 
   update(dt) {
     dt = Math.min(dt, 0.1); this.now = (this.now || 0) + dt; this.time += dt;
@@ -169,9 +178,15 @@ export class Game {
       else if (e.t === 'cup') { this.finish(p, 'cup'); }
       else if (e.t === 'oob') {
         const own = this.phase === 'roll' && p === this.cur; if (own) p.strokes++;
+        // whoever handicapped this shot gets the credit
+        if (own) for (const o of new Set(['power', 'stun', 'ice', 'size'].map(k => p.ball.fx[k]).filter(Boolean))) this.award(this.player(o), POINTS.sabotage, `Sent ${p.name} off`);
         this.on('oob', p, own, e);
         w.place(p.ball, ...p.ball.safe); p.ball.flung = true;
-      } else this.on('fx', e);
+      } else {
+        if (e.t === 'fling' && e.owner) this.award(this.player(e.owner), POINTS.sabotage, `Flung ${p.name}`);
+        if (e.t === 'clack' && this.phase === 'roll' && e.s > 1.2 && e.ids.includes(this.cur.id)) { const q = this.player(e.ids.find(i => i !== this.cur.id)); if (q && !this.bumped.has(q.id)) { this.bumped.add(q.id); this.award(this.cur, POINTS.bump, `Bumped ${q.name}`); } }
+        this.on('fx', e);
+      }
     }
     if (this.phase === 'intro' && this.time > 4.5) return this.nextTurn();
     if (this.phase === 'wait' && this.time > 1) return this.nextTurn();
