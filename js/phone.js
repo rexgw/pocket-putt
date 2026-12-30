@@ -24,7 +24,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S)
 function note(k, h, m, ms = 3200, tag = '') { const n = $('#note'); n.dataset.tag = tag; n.innerHTML = k ? `<div class="ib" style="background:${POWERS[k].color}">${icon(k, 28)}</div>` : ''; const d = document.createElement('div'), b = document.createElement('b'); b.textContent = h; d.append(b, m); n.append(d); n.hidden = false; clearTimeout(noteT); if (ms) noteT = setTimeout(() => { n.hidden = true; }, ms); }
 const hideNote = tag => { if ($('#note').dataset.tag === tag) $('#note').hidden = true; }, buzz = p => { try { navigator.vibrate?.(p); } catch {} };
 function onMessage(m) {
-  if (m.t === 'state') { S = m; draw(); } if (m.t === 'buzz') buzz(m.ms);
+  if (m.t === 'state') { S = m; m.list.forEach((q, i) => { q.me = i === m.at; }); draw(); } if (m.t === 'buzz') buzz(m.ms);
   if (m.t === 'full') { net.stop(); $('#msg').textContent = 'This game already has 12 players.'; $('#jb').disabled = false; }
   if (m.t === 'got') { buzz([40, 40, 40]); note(m.k, `You got ${POWERS[m.k].name}`, POWERS[m.k].text, 4000); }
   if (m.t === 'hit') { buzz([90, 50, 90]); note(m.k, `${m.by} used ${POWERS[m.k].name}`, { stun: 'Your aim wobbles next shot.', size: 'Your ball is giant next shot.', ice: 'You slide like ice next shot.', power: 'Your next shot is locked at 200% power. You can only aim.', rush: 'You have 5 seconds. Shoot!', swap: 'You traded places.', bomb: 'You got blasted.' }[m.k] || ''); }

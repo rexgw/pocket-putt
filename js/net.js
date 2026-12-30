@@ -4,7 +4,7 @@
 // A phone only counts as gone when every route has been silent for GONE ms, so losing one route is invisible to players.
 import { mqtt } from './mqtt.js';
 const PREFIX = 'pocketputt-v1-', ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ', GONE = 15000, STALE = 4500, BEAT = 1500;
-const RELAYS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+const RELAYS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'], BUNDLE = 200; // in order of preference
 export const makeCode = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), n => ABC[n % ABC.length]).join('');
 export const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 const rnd = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), n => (n % 36).toString(36)).join('');
@@ -31,6 +31,11 @@ async function vault(code) {
   };
 }
 
+// The free servers throw away bursts (one message per phone lost up to 65% in testing), so the TV sends one bundle that every phone reads.
+// Game states are nearly identical, so only the first is sent whole and the rest as differences from it.
+function bundle(items) { let base = null; return items.map(([i, m]) => { if (m.t !== 'state') return [i, m]; if (!base) return [i, base = m]; const d = {}; for (const k in m) if (JSON.stringify(m[k]) !== JSON.stringify(base[k])) d[k] = m[k]; return [i, d, 1]; }); }
+function unbundle(a, id, f) { let base = null; for (const [i, m, part] of a) { if (!part && m.t === 'state') base = m; if (i === id) f(part ? { ...base, ...m } : m); } }
+
 // ---- TV side
 export function hostRoom(code, { onReady, onMessage, onLeave, onStatus }) {
   const cfg = setup(), me = rnd(), folk = new Map(); // player id -> { out: route -> send, via, seen, ses, max, did }
@@ -49,7 +54,10 @@ export function hostRoom(code, { onReady, onMessage, onLeave, onStatus }) {
   }
   async function relay(c) {
     for (const r of relays) r.close(); relays = []; if (!cfg.relays.length) return; const v = await vault(c); if (c !== code) return;
-    relays = cfg.relays.map((url, k) => { const r = mqtt(url, `pocketputt/${v.room}/tv`, { onUp: status, onDown: status, onData: b => v.open(b, m => { if (typeof m?.i === 'string' && /^\w{1,24}$/.test(m.i)) hear(m, 'relay' + k, o => v.seal(o, b => r.send(`pocketputt/${v.room}/${m.i}`, b))); }) }); return r; });
+    relays = cfg.relays.map((url, k) => { const outs = {}; let box = [], due = 0, ago = 0;
+      const post = () => { due = 0; ago = Date.now(); const b = bundle(box); box = []; v.seal(b, b => r.send(`pocketputt/${v.room}/all`, b)); };
+      const put = (i, m) => { if (m.t === 'state' || m.t === 'pong') box = box.filter(([j, o]) => j !== i || o.t !== m.t); box.push([i, m]); due ||= setTimeout(post, Math.max(30, BUNDLE - (Date.now() - ago))); }; // only the newest state matters
+      const r = mqtt(url, `pocketputt/${v.room}/tv`, { onUp: status, onDown: status, onData: b => v.open(b, m => { if (typeof m?.i === 'string' && /^\w{1,24}$/.test(m.i)) hear(m, 'relay' + k, outs[m.i] ||= o => put(m.i, o)); }) }); return r; });
   }
   const ready = () => { if (settled === code) return; settled = code; relay(code); onReady(code); };
   const open = () => {
@@ -85,9 +93,9 @@ export function joinRoom(code, hello, { onMessage, onStatus }) {
   let alive = true, q = 0, best = null, tv = null, last = 0, state = '', born = Date.now(), nobody = false, peer, relays = [], again, fails = 0;
   const say = s => { if (alive && s !== state) onStatus(state = s); };
   const pack = m => ({ ...m, i: id, s: ses, q: ++q }), join = r => r.send(pack({ t: 'join', name: hello.name, u: r === routes.get(best) || !best ? 1 : 0 }));
-  function choose() { // direct wins while it answers; otherwise the relay heard from most recently
-    const now = Date.now(), ok = [...routes].filter(([, r]) => r.heard && now - r.heard < STALE), d = ok.find(([k]) => k === 'direct'), stay = ok.find(([k]) => k === best);
-    const pick = d || stay || ok.sort((a, b) => b[1].heard - a[1].heard)[0]; if (pick && pick[0] !== best) { best = pick[0]; pick[1].send(pack({ t: 'ping', u: 1, at: now })); }
+  function choose() { // direct wins while it answers; otherwise the first relay that answers
+    const now = Date.now(), ok = [...routes].filter(([k, r]) => r.heard && now - r.heard < (k === 'direct' ? STALE : STALE * 2)), d = ok.find(([k]) => k === 'direct'), relay = ok.sort((a, b) => a[0] < b[0] ? -1 : 1)[0]; // relay0 before relay1
+    const pick = d || relay; if (pick && pick[0] !== best) { best = pick[0]; pick[1].send(pack({ t: 'ping', u: 1, at: now })); }
   }
   function hear(m, k) {
     const r = routes.get(k); if (!alive || !r || !m) return; r.heard = Date.now(); if (m.at) r.rtt = Date.now() - m.at;
@@ -106,17 +114,17 @@ export function joinRoom(code, hello, { onMessage, onStatus }) {
     mine.on('error', e => { if (e.type === 'peer-unavailable') nobody = true; if (!routes.has('direct')) redo(); });
   }
   if (cfg.direct) direct();
-  if (cfg.relays.length) vault(code).then(v => { if (!alive) return; relays = cfg.relays.map((url, k) => { const r = mqtt(url, `pocketputt/${v.room}/${id}`, { onUp: () => add('relay' + k, m => v.seal(m, b => r.send(`pocketputt/${v.room}/tv`, b))), onDown: () => lose('relay' + k), onData: b => v.open(b, m => hear(m, 'relay' + k)) }); return r; }); });
+  if (cfg.relays.length) vault(code).then(v => { if (!alive) return; relays = cfg.relays.map((url, k) => { const r = mqtt(url, `pocketputt/${v.room}/all`, { onUp: () => add('relay' + k, m => v.seal(m, b => r.send(`pocketputt/${v.room}/tv`, b))), onDown: () => lose('relay' + k), onData: b => v.open(b, a => { if (Array.isArray(a)) unbundle(a, id, m => hear(m, 'relay' + k)); }) }); return r; }); });
   const beat = () => {
-    if (!alive) return; const now = Date.now(); choose(); const heard = Math.max(0, ...[...routes.values()].map(r => r.heard));
-    for (const [k, r] of routes) { if (!r.heard) join(r); else if (k === best || !best || (beat.n = (beat.n || 0) + 1) % 3 === 0) r.send(pack({ t: 'ping', u: k === best ? 1 : 0, at: now })); }
-    if (!heard && now - born > 9000) say(nobody || !cfg.direct ? 'noroom' : 'slow'); else if (heard && now - heard > 7000) { say('lost'); }
+    if (!alive) return; const now = Date.now(); beat.n = (beat.n || 0) + 1; choose(); const heard = Math.max(0, ...[...routes.values()].map(r => r.heard));
+    for (const [k, r] of routes) { if (!r.heard) join(r); else if (beat.n % (k === 'direct' ? 1 : k === best ? 2 : 4) === 0) r.send(pack({ t: 'ping', u: k === best ? 1 : 0, at: now })); }
+    if (!heard && now - born > 9000) say(nobody || routes.size ? 'noroom' : 'slow'); else if (heard && now - heard > 10000) { say('lost'); }
   };
   const timer = setInterval(beat, BEAT), wake = () => { if (document.hidden || !alive) return; for (const r of relays) r.poke(); if (cfg.direct && !routes.has('direct')) { fails = 0; } beat(); };
   globalThis.document?.addEventListener('visibilitychange', wake); globalThis.addEventListener?.('online', wake);
   return {
     send(m) { const p = pack(m); if (SURE.has(m.t)) { p.x = p.u = 1; for (const [k, r] of routes) r.send({ ...p, u: k === best ? 1 : 0 }); } else routes.get(best)?.send({ ...p, u: 1 }); },
     stop() { alive = false; clearInterval(timer); clearTimeout(again); for (const r of relays) r.close(); try { peer?.destroy(); } catch {} },
-    get relayed() { return best !== 'direct'; }, info: () => ({ best, ...Object.fromEntries([...routes].map(([k, r]) => [k, r.rtt])) }),
+    get relayed() { return best !== 'direct'; }, up: () => relays.map(r => r.up), info: () => ({ best, ...Object.fromEntries([...routes].map(([k, r]) => [k, r.rtt])) }),
   };
 }
