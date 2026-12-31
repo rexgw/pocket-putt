@@ -292,7 +292,9 @@ export class World {
     p[0] += v[0] * dt; p[1] += v[1] * dt; p[2] += v[2] * dt;
     if (this.portals.length && b.portalCd <= 0) this.warp(b);
     b.ground = false; let gn = null, moverTouch = false;
-    const cand = []; for (const L of [this.statics, this.movers]) for (const c of L) if (!(ghost && c.kind === 'obs') && this.near(c, p, r + 0.05)) cand.push(c);
+    // over the hole there is no floor, only the rim, the side walls and gravity
+    const C = this.cup, open = Math.hypot(p[0] - C.x, p[2] - C.z) < CUP_R && p[1] > C.y - 0.7 && p[1] < C.y + r + 0.1;
+    const cand = []; for (const L of [this.statics, this.movers]) for (const c of L) if (!(ghost && c.kind === 'obs') && !(open && c.kind === 'floor') && this.near(c, p, r + 0.05)) cand.push(c);
     for (let k = 0; k < 6; k++) {
       let best = null, d = r - 1e-6, nx, ny, nz;
       for (const c of cand) { closest(c, p[0], p[1], p[2]); if (hit.d < d) { d = hit.d; best = c; nx = hit.x; ny = hit.y; nz = hit.z; } }
@@ -310,6 +312,7 @@ export class World {
       }
       if (ny > 0.5) { b.ground = true; if (!gn || ny < gn[1]) gn = [nx, ny, nz]; }
     }
+    if (open) { const n = this.rim(b); if (n && n[1] > 0.5) { b.ground = true; gn = n; } if (b.holed) return; }
     const cell = this.at(p[0], p[2], p[1] - r + 0.05);
     if (b.ground) {
       const m = cell?.mat || 'grass', slick = b.fx.ice, sp = Math.hypot(v[0], v[1], v[2]);
@@ -318,7 +321,7 @@ export class World {
       if (cell?.boost) { const D = DIRS[cell.boost], along = v[0] * D[0] + v[2] * D[1]; if (along < 15) { v[0] += D[0] * 45 * dt; v[2] += D[1] * 45 * dt; } if (!b.boosting) { b.boosting = true; this.events.push({ t: 'boost', x: p[0], y: p[1], z: p[2] }); } } else b.boosting = false;
       if (sp > 1e-6) { const k = Math.max(0, 1 - (mu * dt + dr * sp * dt) / sp); v[0] *= k; v[1] *= k; v[2] *= k; }
       if (sp < 0.14 && slope < mu + 0.4 && !cell?.boost && !moverTouch) { b.still += dt; if (b.still > 0.18) { b.asleep = true; v[0] = v[1] = v[2] = 0; } } else b.still = 0;
-      this.cupPull(b, dt);
+      if (b.fx.magnet) this.magnet(b, dt);
     } else b.still = 0;
     for (const x of this.boxes) {
       const near = Math.hypot(p[0] - x.x, p[2] - x.z) < r + 0.5 && p[1] - x.y > -0.3 && p[1] - x.y < 1.1;
@@ -327,15 +330,22 @@ export class World {
     if (p[1] < KILL_Y) { this.events.push({ t: 'oob', id: b.id, x: p[0], z: p[2] }); b.asleep = true; b.v = [0, 0, 0]; b.inPlay = false; }
   }
   near(c, p, r) { return p[0] + r > c.lo[0] && p[0] - r < c.hi[0] && p[1] + r > c.lo[1] && p[1] - r < c.hi[1] && p[2] + r > c.lo[2] && p[2] - r < c.hi[2]; }
-  cupPull(b, dt) {
-    const C = this.cup, dx = C.x - b.p[0], dz = C.z - b.p[2], d = Math.hypot(dx, dz) || 1e-6, v = b.v;
-    if (Math.abs(b.p[1] - b.r - C.y) > 0.15) return;
-    if (b.fx.magnet && d < 4.5) { const a = (6 + 26 * (1 - d / 4.5)) * dt; v[0] += dx / d * a; v[2] += dz / d * a; const k = 1 - 1.6 * dt; v[0] *= k; v[2] *= k; b.still = 0; }
-    if (d < CUP_R) {
-      const s = Math.hypot(v[0], v[2]), lim = b.fx.magnet ? 16 : 7.5 - 2.5 * (b.r > 0.3);
-      if (d < CUP_R - 0.35 * b.r && s < lim) { b.holed = true; b.asleep = true; this.events.push({ t: 'cup', id: b.id }); return; }
-      v[0] += dx / d * 30 * dt; v[2] += dz / d * 30 * dt; b.still = 0; b.asleep = false;
-    }
+  // The ball touches the nearest point of the rim, or the side wall once its middle is below the edge. A slow ball tips in,
+  // a fast one clips the far edge and hops out, and an off-centre one curls round the lip.
+  rim(b) {
+    const C = this.cup, p = b.p, v = b.v, r = b.r, x = p[0] - C.x, z = p[2] - C.z, d = Math.hypot(x, z) || 1e-6, ux = x / d, uz = z / d, y = p[1] - C.y; let n = null;
+    if (y < -Math.min(r, 0.2)) { b.holed = b.asleep = true; this.events.push({ t: 'cup', id: b.id }); return null; }
+    if (y > 0) { const gap = CUP_R - d, e = Math.hypot(gap, y); if (e < r) { n = [-ux * gap / e, y / e, -uz * gap / e]; const k = r - e; p[0] += n[0] * k; p[1] += n[1] * k; p[2] += n[2] * k; } }
+    else if (d > CUP_R - r) { n = [-ux, 0, -uz]; const k = d - Math.max(0, CUP_R - r); p[0] -= ux * k; p[2] -= uz * k; }
+    if (!n) return null;
+    const vn = v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
+    if (vn < 0) { const j = -(1 + (vn < -1.3 ? 0.3 : 0)) * vn; v[0] += j * n[0]; v[1] += j * n[1]; v[2] += j * n[2]; if (vn < -1.2) this.events.push({ t: 'lip', s: -vn }); }
+    return n;
+  }
+  // the Magnet Cup power-up is the only thing that pulls a ball
+  magnet(b, dt) {
+    const C = this.cup, dx = C.x - b.p[0], dz = C.z - b.p[2], d = Math.hypot(dx, dz) || 1e-6, v = b.v; if (d > 4.5 || Math.abs(b.p[1] - b.r - C.y) > 0.3) return;
+    const a = (6 + 26 * (1 - d / 4.5)) * dt, k = 1 - (d < 0.9 ? 9 : 1.6) * dt; v[0] = (v[0] + dx / d * a) * k; v[2] = (v[2] + dz / d * a) * k; b.still = 0;
   }
   tornado(b, T) {
     if (b.id === T.owner || b.flung || Math.hypot(b.p[0] - T.x, b.p[2] - T.z) > 1.05 + b.r || b.p[1] < T.y - 0.4 || b.p[1] > T.y + 2.5) return;

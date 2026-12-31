@@ -13,6 +13,7 @@ function hiss(t = 0.1, v = 0.2, f = 1500, to = f) {
 }
 export const sfx = {
   putt: p => { tone(320 + 200 * p, 0.09, { type: 'triangle', to: 140, v: 0.2 + 0.2 * p }); hiss(0.05, 0.15 + 0.2 * p, 2400); },
+  lip: s => { const v = Math.min(0.2, s * 0.05); tone(900, 0.05, { type: 'triangle', to: 620, v }); },
   wall: s => { const v = Math.min(0.25, s * 0.02); tone(190, 0.07, { type: 'triangle', to: 110, v }); hiss(0.03, v * 0.7, 900); },
   bumper: () => tone(420, 0.2, { type: 'square', to: 900, v: 0.07 }),
   clack: s => tone(1500, 0.05, { type: 'triangle', to: 900, v: Math.min(0.3, 0.06 + s * 0.03) }),
