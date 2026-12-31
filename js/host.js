@@ -31,6 +31,7 @@ function event(t, p, k, x) {
   if (t === 'refuse') room.send(p.id, { t: 'note', m: k });
   if (t === 'late') { sfx.oob(); slam(p, 'Too slow!', 'that costs a stroke', 'shock', 1900); }
   if (t === 'armed') sfx.tick();
+  if (t === 'near') { sfx.near(); slam(p, 'So close!', k > 12 ? 'off the rim' : 'right over it', 'shock', 1700); room.send(p.id, { t: 'note', m: 'So close!' }); }
   if (t === 'boom') { sfx.boom(); R.boom(p.x, p.y + 0.3, p.z); const o = G.player(p.owner); burst(k.length ? 'Kaboom!' : 'Dud!', k.length ? `${o.name} got ${list(k.map(q => q.name))}` : 'nobody was close enough'); for (const q of k) room.send(q.id, { t: 'hit', k: 'bomb', by: o.name }); }
   if (t === 'oob') { sfx.oob(); R.spark(x.x, -0.6, x.z, R.th.oob, 26, 5, 0.12); slam(p, OUT[G.level.set][Math.random() * 2 | 0], k ? 'plus one stroke' : x.by.length ? `sent off by ${list(x.by.map(q => q.name))}` : 'no penalty', k ? 'shock' : 'mad', 1900); }
   if (t === 'done' && k === 'cup') { const c = G.world.cup, ace = x[1] === 'ace', d = p.strokes - G.level.par; sfx.cup(); R.confetti(c.x, c.y, c.z, p.color); if (ace) { R.confetti(c.x, c.y + 1, c.z, '#ffc531'); setTimeout(sfx.cup, 420); } slam(p, x[0] + (ace ? '!' : ''), ace ? 'one shot, no notes' : `${p.strokes} strokes`, d <= 0 ? 'happy' : d < 3 ? 'smug' : 'ok', ace ? 3600 : 2300, p.points[G.hi], ace); }

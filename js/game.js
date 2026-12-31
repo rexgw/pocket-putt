@@ -102,7 +102,7 @@ export class Game {
     b.fx = p.pending; p.pending = {}; p.strokes++;
     for (const q of w.balls) q.flung = false;
     w.launch(b, this.aimYawFrom(b.fx), speed);
-    this.phase = 'roll'; this.time = 0; this.pull = 0; this.bumped = new Set(); this.on('shot', p, pow); return true;
+    this.phase = 'roll'; this.time = 0; this.pull = 0; this.bumped = new Set(); this.close = false; this.on('shot', p, pow); return true;
   }
   aimYawFrom(fx) { const t = this.now || 0; return this.yaw + (fx.stun ? 0.34 * Math.sin(t * 2.3) + 0.17 * Math.sin(t * 4.1 + 1) : 0); }
 
@@ -187,6 +187,7 @@ export class Game {
       const p = e.id && this.player(e.id);
       if (e.t === 'box') { if (e.box.active) this.give(p, e.box); }
       else if (e.t === 'cup') { this.finish(p, 'cup'); }
+      else if (e.t === 'near') { if (this.phase === 'roll' && p === this.cur && !this.close) { this.close = true; this.on('near', p, e.turn); } } // once per shot
       else if (e.t === 'oob') {
         const own = this.phase === 'roll' && p === this.cur; if (own) p.strokes++;
         // whoever caused it ends up with `off` points: a hit has already paid part of that, a handicap has paid nothing yet

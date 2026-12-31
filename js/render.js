@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { head } from './animals.js';
 import { BLAST, FUSE } from './game.js';
-import { STEP, WALL, corners, DIRS, CUP_R } from './physics.js';
+import { STEP, WALL, corners, DIRS, CUP_R, CUP_D } from './physics.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 
 // Colours are scene-linear inputs to an ACES filmic tone map, so lights and glows can go well past 1 and roll off instead of clipping.
@@ -30,6 +30,15 @@ const kitName = n => KIT[n] ? n : THREE.PropertyBinding.sanitizeNodeName(n);
 const matFor = (k, o) => k === 'Paint' ? o.paint : k === 'Glow' ? o.glow : o[k] || PBR[k];
 function piece(name, o = {}) { const g = new THREE.Group(); for (const [geo, k] of KIT[kitName(name)]) { const m = new THREE.Mesh(geo, matFor(k, o)); m.castShadow = k !== 'Glow'; m.receiveShadow = true; g.add(m); } return g; }
 function pieces(name, o, at) { return KIT[kitName(name)].map(([geo, k]) => { const m = new THREE.InstancedMesh(geo, matFor(k, o), at.length), M = new THREE.Matrix4(); at.forEach((p, i) => m.setMatrixAt(i, M.makeTranslation(...p))); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; return m; }); }
+
+// cuts the hole out of a floor material, so there is a real opening to look into
+function pierce(m, C) {
+  m.onBeforeCompile = s => {
+    s.uniforms.cup = { value: new THREE.Vector3(C.x, C.y, C.z) };
+    s.vertexShader = 'varying vec3 vCup;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvCup = (modelMatrix * vec4(transformed, 1.)).xyz;');
+    s.fragmentShader = 'varying vec3 vCup; uniform vec3 cup;\n' + s.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\nif (distance(vCup.xz, cup.xz) < ${CUP_R.toFixed(3)} && abs(vCup.y - cup.y) < .4) discard;`);
+  }; m.customProgramCacheKey = () => 'cup'; return m;
+}
 
 function prismGeo(c, local) { // outward-facing triangles for any prism
   const cs = local ? corners({ ...c, o: [0, 0, 0], U: [1, 0, 0], V: [0, 1, 0], W: [0, 0, 1] }) : corners(c), n = c.poly.length, pos = [], ctr = [0, 1, 2].map(i => cs.reduce((a, p) => a + p[i], 0) / cs.length);
@@ -93,10 +102,10 @@ export class Renderer {
     // hazard pools
     if (!lava && !th.space) { const l = []; for (const a of world.cells.flat()) if (a.ch === '~') { const q = new THREE.PlaneGeometry(2, 2).toNonIndexed(); q.rotateX(-Math.PI / 2); q.translate(a.x, -0.72, a.z); l.push(q); } if (l.length) add(mergeGeo(l), lam(th.hazard, world.level.set ? {} : { roughness: 0.12, metalness: 0.1 }), false); }
     // solids; deck pieces get their own see-through materials so a ball underneath stays visible
-    const mat = (color, L, o = {}) => { const m = lam(color, { roughness: 0.55, ...o, ...(L ? { transparent: true } : {}) }); if (L) this.deckMats.push(m); return m; }, put = (list, m) => { if (list.length) add(mergeGeo(list), m); };
+    const mat = (color, L, o = {}) => { const m = lam(color, { roughness: 0.55, ...o, ...(L ? { transparent: true } : {}) }); if (L) this.deckMats.push(m); return m; }, put = (list, m) => { return list.length && add(mergeGeo(list), m); };
     for (const L of [0, 1]) {
       const of = k => world.statics.filter(c => c.kind === k && !c.portal && (c.L || 0) === L);
-      put(of('floor').map(c => prismGeo(c)), mat(th.side, L, { flatShading: true, roughness: 0.8 })); put(of('wall').map(c => railGeo(c)), mat(th.wall, L, th.space ? { metalness: 0.5, roughness: 0.38 } : {}));
+      const fl = put(of('floor').map(c => prismGeo(c)), pierce(mat(th.side, L, { flatShading: true, roughness: 0.8 }), world.cup)); if (fl) fl.customDepthMaterial = pierce(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), world.cup); put(of('wall').map(c => railGeo(c)), mat(th.wall, L, th.space ? { metalness: 0.5, roughness: 0.38 } : {}));
     }
     const blocks = world.all.filter(a => a.ch === 'X').map(a => [a.x, a.h, a.z]); if (blocks.length) for (const m of pieces('block', { paint: paint(th.block), glow: glow('#fff') }, blocks)) g.add(m);
     for (const c of world.statics.filter(c => c.bumper)) {
@@ -128,7 +137,7 @@ export class Renderer {
     }
     if (!pos.length) continue;
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3)); geo.computeVertexNormals();
-    const m = lam('#ffffff', { vertexColors: true, ...(th.space ? { roughness: 0.42, metalness: 0.45 } : {}), ...(L ? { transparent: true } : {}) }); if (L) this.deckMats.push(m); add(geo, m, false);
+    const m = lam('#ffffff', { vertexColors: true, ...(th.space ? { roughness: 0.42, metalness: 0.45 } : {}), ...(L ? { transparent: true } : {}) }); if (L) this.deckMats.push(m); add(geo, pierce(m, world.cup), false);
    }
     // ramps get arrows so slopes read from a low camera
     for (const a of world.all) if (a.ramp) {
@@ -149,11 +158,17 @@ export class Renderer {
   }
   cup(world) {
     const C = world.cup, G = new THREE.Group(); G.position.set(C.x, C.y, C.z);
-    const hole = new THREE.Mesh(new THREE.CircleGeometry(CUP_R + 0.02, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: this.pit ||= keep(canvasTex(128, 128, (g, w) => { const q = g.createRadialGradient(64, 78, 8, 64, 64, 64); q.addColorStop(0, '#000'); q.addColorStop(0.7, '#0a0d18'); q.addColorStop(1, '#3a4260'); g.fillStyle = q; g.fillRect(0, 0, w, w); })) }));
-    hole.position.y = 0.014; const ring = piece('cup', {}), pole = piece('pole', {}); ring.position.y = 0.006;
+    // a lined cup: walls seen from inside, darker with depth, and a floor at the bottom
+    const wall = new THREE.CylinderGeometry(CUP_R, CUP_R, CUP_D, 48, 6, true).translate(0, 0.012 - CUP_D / 2, 0), shade = []; for (let i = 0; i < wall.attributes.position.count; i++) { const k = 0.2 + 0.8 * (1 + (wall.attributes.position.getY(i) - 0.012) / CUP_D) ** 1.6; shade.push(k, k, k); }
+    wall.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
+    const liner = new THREE.Mesh(wall, lam('#dfe3ee', { vertexColors: true, side: THREE.BackSide, roughness: 0.6 })), floor = new THREE.Mesh(new THREE.CircleGeometry(CUP_R, 48).rotateX(-Math.PI / 2), lam('#2b3042', { roughness: 0.9 })); floor.position.y = 0.012 - CUP_D; liner.receiveShadow = floor.receiveShadow = true;
+    const ring = piece('cup', {}), pole = piece('pole', {}), pin = new THREE.Group(); ring.position.y = 0.006; pole.position.y = -CUP_D; pole.scale.y = (2.9 + CUP_D) / 2.9; // the pin stands on the bottom
     const fg = new THREE.PlaneGeometry(1.15, 0.7, 10, 1); fg.translate(0.575, 0, 0); const base = fg.attributes.position.array.slice(), flag = new THREE.Mesh(fg, lam('#ffb81f', { side: THREE.DoubleSide, emissive: '#ff9d00', emissiveIntensity: 0.5, roughness: 0.6 })); flag.position.y = 2.55; flag.castShadow = true;
     this.mag = new THREE.Mesh(new THREE.RingGeometry(0.96, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff5a5a', transparent: true, depthWrite: false })); this.mag.position.y = 0.05; this.mag.visible = false;
-    G.add(hole, ring, pole, flag, this.mag); this.g.add(G);
+    pin.add(pole, flag); G.add(liner, floor, ring, pin, this.mag); this.g.add(G); let up = false, hold = 0;
+    this.anim.push((t, dt) => { // the pin lifts out for any ball that is close, or coming in fast
+      let near = false; for (const b of world.balls) { if (!b.inPlay || Math.abs(b.p[1] - C.y) > 1.6) continue; const d = Math.hypot(b.p[0] - C.x, b.p[2] - C.z), s = b.asleep ? 0 : Math.hypot(b.v[0], b.v[2]); if (!b.holed && d < (up ? 3 : 2.4) + s * 0.35) near = true; if (b.holed && this.sinking) near = true; }
+      hold = near ? 0.5 : hold - dt; up = hold > 0; this.pin = pin.position.y += ((up ? 1.9 : 0) - pin.position.y) * Math.min(1, dt * (up ? 11 : 5)); });
     this.anim.push(t => { const p = fg.attributes.position; for (let i = 0; i < p.count; i++) p.array[i * 3 + 2] = Math.sin(t * 5 - base[i * 3] * 4) * 0.12 * base[i * 3]; p.needsUpdate = true; if (this.mag.visible) { const k = 1 - (t * 0.8) % 1; this.mag.scale.setScalar(0.5 + k * 4); this.mag.material.opacity = 1 - k * 0.9; } });
   }
   box(b) {
@@ -222,11 +237,11 @@ export class Renderer {
     const ax = new THREE.Vector3(), q = new THREE.Quaternion();
     for (const [id, o] of this.balls) if (!G.player(id)) { this.g.remove(o.m, o.tag, o.sh, o.stars); this.balls.delete(id); }
     for (const p of G.players) {
-      const b = p.ball; if (!b) continue; const o = this.ball(p), [x, y, z] = b.p; o.sink = b.holed ? o.sink + dt : 0;
-      const vis = b.inPlay && (!b.holed || o.sink < 0.45) && !G.bombs.some(B => B.owner === p.id); o.m.visible = vis; o.tag.visible = b.inPlay && !b.holed && G.phase !== 'intro' && !(p === G.cur && G.phase === 'aim');
+      const b = p.ball; if (!b) continue; const o = this.ball(p), [x, y, z] = b.p; o.sink = b.holed ? o.sink + dt : 0; if (b.holed && o.sink < 1.3) this.sinking = 0.1;
+      const vis = b.inPlay && (!b.holed || o.sink < 1.3) && !G.bombs.some(B => B.owner === p.id); o.m.visible = vis; o.tag.visible = b.inPlay && !b.holed && G.phase !== 'intro' && !(p === G.cur && G.phase === 'aim');
       o.sh.visible = vis && p.shield; o.stars.visible = vis && !!p.pending.stun; if (!vis) { o.last = null; continue; }
       if (o.last) { const dx = x - o.last[0], dz = z - o.last[2], d = Math.hypot(dx, dz); if (d > 1e-5 && d < 2) { ax.set(dz / d, 0, -dx / d); q.setFromAxisAngle(ax, d / b.r); o.m.quaternion.premultiply(q); } }
-      o.last = [x, y, z]; o.m.position.set(x, y - (b.holed ? o.sink * 1.6 : 0), z); if (b.holed) { o.m.position.x += (this.world.cup.x - x) * Math.min(1, o.sink * 5); o.m.position.z += (this.world.cup.z - z) * Math.min(1, o.sink * 5); }
+      o.last = [x, y, z]; o.m.position.set(x, y, z); if (b.holed) { const C = this.world.cup, k = Math.min(1, o.sink * 6), t = o.sink, low = C.y - CUP_D + 0.02 + b.r, fall = y + Math.min(0, b.v[1]) * t - 9 * t * t, hop = Math.max(0, 0.12 - Math.abs(t - 0.36) * 1.1); o.m.position.set(x + (C.x - x) * k * 0.7, Math.max(low + (t > 0.25 && t < 0.47 ? hop : 0), fall), z + (C.z - z) * k * 0.7); }
       o.m.scale.setScalar(b.r); o.skin.paint.opacity = o.skin.White.opacity = b.fx.ghost || p.pending.ghost ? 0.38 : 1; o.sh.position.copy(o.m.position); o.sh.scale.setScalar(b.r * 1.5 + Math.sin(this.t * 4) * 0.02);
       o.stars.position.set(x, y + b.r + 0.35, z); o.stars.rotation.y = this.t * 4; o.tag.position.set(x, y + b.r + 0.12, z);
       if ((b.fx.bomb || p.pending.bomb) && Math.random() < dt * 22) this.spark(x, y + b.r, z, '#ffb02e', 1, 1.4, 0.045, 0.35); // lit fuse
@@ -243,7 +258,7 @@ export class Renderer {
 
   frame(G, dt, overview) {
     this.t += dt; const t = this.t, w = this.world; if (!w) return;
-    for (const f of this.anim) f(t, dt);
+    for (const f of this.anim) f(t, dt); this.sinking = Math.max(0, (this.sinking || 0) - dt);
     this.drawBalls(G, dt); this.sync(this.tw, w.tornadoes, T => this.tornadoMesh(T)); this.sync(this.bm, G.bombs, B => this.bombMesh(B)); for (const m of [...this.tw.values(), ...this.bm.values()]) m.tick(t);
     this.mag.visible = !!(G.cur && (G.cur.pending.magnet || G.cur.ball.fx.magnet));
     // particles

@@ -1,6 +1,6 @@
 // Pure physics: no rendering, no DOM. Every solid is a convex polygon in a (U,V) plane extruded along W.
 export const CELL = 2, STEP = 0.7, WALL = 0.5, SLAB = 0.24, BASE = -1.3, KILL_Y = -0.85;
-export const R0 = 0.2, R_BIG = 0.42, CUP_R = 0.45, G = 18, DT = 1 / 240;
+export const R0 = 0.2, R_BIG = 0.42, CUP_R = 0.45, CUP_D = 0.75, G = 18, DT = 1 / 240;
 export const MAX_SPEED = 19;
 const FRICTION = { grass: 1.7, sand: 10, ice: 0.25, boost: 0.6 };
 const DRAG = { grass: 0.3, sand: 1.2, ice: 0.05, boost: 0 };
@@ -247,6 +247,7 @@ export class World {
     return Math.abs(x - a.x) < 1 - r * 0.4 && Math.abs(z - a.z) < 1 - r * 0.4;
   }
   place(b, x, y, z) {
+    b.lip = null;
     let done = false;
     for (let ring = 0; ring < 7 && !done; ring++) for (let k = 0; k < (ring ? 8 : 1) && !done; k++) {
       const a = k * Math.PI / 4 + Math.PI / 2, px = x + Math.cos(a) * ring * 0.25, pz = z + Math.sin(a) * ring * 0.25;
@@ -312,7 +313,8 @@ export class World {
       }
       if (ny > 0.5) { b.ground = true; if (!gn || ny < gn[1]) gn = [nx, ny, nz]; }
     }
-    if (open) { const n = this.rim(b); if (n && n[1] > 0.5) { b.ground = true; gn = n; } if (b.holed) return; }
+    if (b.lip && !open) { const D = Math.hypot(p[0] - C.x, p[2] - C.z); if (D > CUP_R + 0.2) { const [x, z] = b.lip, c = (x * v[0] + z * v[2]) / (Math.hypot(x, z) * Math.hypot(v[0], v[2]) || 1); b.lip = null; this.events.push({ t: 'near', id: b.id, turn: Math.acos(Math.max(-1, Math.min(1, c))) * 57.3 }); } }
+    if (open) { b.lip ||= [v[0], v[2]]; const n = this.rim(b); if (n && n[1] > 0.5) { b.ground = true; gn = n; } if (b.holed) return; }
     const cell = this.at(p[0], p[2], p[1] - r + 0.05);
     if (b.ground) {
       const m = cell?.mat || 'grass', slick = b.fx.ice, sp = Math.hypot(v[0], v[1], v[2]);
@@ -334,7 +336,7 @@ export class World {
   // a fast one clips the far edge and hops out, and an off-centre one curls round the lip.
   rim(b) {
     const C = this.cup, p = b.p, v = b.v, r = b.r, x = p[0] - C.x, z = p[2] - C.z, d = Math.hypot(x, z) || 1e-6, ux = x / d, uz = z / d, y = p[1] - C.y; let n = null;
-    if (y < -Math.min(r, 0.2)) { b.holed = b.asleep = true; this.events.push({ t: 'cup', id: b.id }); return null; }
+    if (y < -Math.min(r, 0.2)) { b.holed = b.asleep = true; b.lip = null; this.events.push({ t: 'cup', id: b.id }); return null; }
     if (y > 0) { const gap = CUP_R - d, e = Math.hypot(gap, y); if (e < r) { n = [-ux * gap / e, y / e, -uz * gap / e]; const k = r - e; p[0] += n[0] * k; p[1] += n[1] * k; p[2] += n[2] * k; } }
     else if (d > CUP_R - r) { n = [-ux, 0, -uz]; const k = d - Math.max(0, CUP_R - r); p[0] -= ux * k; p[2] -= uz * k; }
     if (!n) return null;
